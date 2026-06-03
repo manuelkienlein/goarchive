@@ -1,0 +1,33 @@
+# Copy this file to .goarchive.yaml or pass it directly with --config.
+log_level: info
+working_dir: ./.goarchive-work
+default_repository: local-main
+
+repositories:
+  local-main:
+    description: Local archive for development and offline backups
+    backend: local
+    local:
+      path: ./archives
+    archive:
+      format: zip
+      compression: deflate
+      level: 6
+      part_size: 1GiB
+
+  s3-cold:
+    description: Future S3 cold-storage repository
+    backend: s3
+    s3:
+      bucket: my-archive-bucket
+      prefix: goarchive
+      region: eu-central-1
+      # endpoint: https://s3.example.com # Optional for S3-compatible storage
+    archive:
+      format: zip
+      compression: deflate
+      level: 6
+      part_size: 1GiB
+
+# S3 credentials intentionally do not belong in this file. A future S3
+# implementation will use the standard AWS credential chain.

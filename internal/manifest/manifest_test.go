@@ -1,0 +1,61 @@
+package manifest
+
+import (
+	"encoding/json"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestManifestJSONRoundTrip(t *testing.T) {
+	want := Manifest{
+		SchemaVersion: CurrentSchemaVersion,
+		ArchiveID:     "20260826T120000Z-example",
+		Repository:    "local-main",
+		CreatedAt:     time.Date(2026, 8, 26, 12, 0, 0, 0, time.UTC),
+		Tool:          Tool{Name: "goarchive", Version: "dev"},
+		Artifacts: []Artifact{{
+			Key:       "data/part-0001.zip",
+			Size:      42,
+			Format:    "zip",
+			Checksums: map[string]string{"sha256": "abc"},
+		}},
+		Entries: []Entry{{
+			Path:       "photos/image.jpg",
+			Type:       EntryTypeFile,
+			Size:       42,
+			ModifiedAt: time.Date(2026, 8, 25, 9, 0, 0, 0, time.UTC),
+			Checksums:  map[string]string{"sha256": "def"},
+		}},
+	}
+
+	data, err := json.Marshal(want)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got Manifest
+	if err := json.Unmarshal(data, &got); err != nil {
+		t.Fatal(err)
+	}
+	if err := got.Validate(); err != nil {
+		t.Fatalf("Validate() error = %v", err)
+	}
+	if got.Entries[0].Checksums["sha256"] != "def" {
+		t.Errorf("round-tripped manifest = %#v", got)
+	}
+}
+
+func TestManifestRejectsUnsafeEntryPath(t *testing.T) {
+	value := Manifest{
+		SchemaVersion: CurrentSchemaVersion,
+		ArchiveID:     "archive-1",
+		Repository:    "local-main",
+		CreatedAt:     time.Now(),
+		Entries:       []Entry{{Path: "../outside.txt", Type: EntryTypeFile}},
+	}
+
+	err := value.Validate()
+	if err == nil || !strings.Contains(err.Error(), "unsafe archive path") {
+		t.Fatalf("Validate() error = %v, want unsafe path error", err)
+	}
+}

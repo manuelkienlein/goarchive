@@ -13,11 +13,14 @@ var (
 	Date    = "unknown"
 )
 
+const skipConfigAnnotation = "goarchive.dev/skip-config"
+
 func newVersionCmd() *cobra.Command {
 	return &cobra.Command{
-		Use:   "version",
-		Short: "Print version information",
-		Args:  cobra.NoArgs,
+		Use:         "version",
+		Short:       "Print version information",
+		Args:        cobra.NoArgs,
+		Annotations: map[string]string{skipConfigAnnotation: "true"},
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			_, err := fmt.Fprintf(
 				cmd.OutOrStdout(),

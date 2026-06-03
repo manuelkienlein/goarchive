@@ -1,3 +1,0 @@
-# Copy this file to .goarchive.yaml or pass it with --config.
-log_level: info
-output_dir: ./archives
