@@ -26,7 +26,8 @@ const maxManifestReadSize = 64 * 1024 * 1024
 var archiveIDPattern = regexp.MustCompile(`^[0-9]{8}T[0-9]{6}Z-[0-9a-f]{12}$`)
 
 type Service struct {
-	now func() time.Time
+	now           func() time.Time
+	afterArtifact func(int) error
 }
 
 func NewService() *Service {
@@ -92,6 +93,11 @@ func (s *Service) Create(ctx context.Context, request app.CreateArchiveRequest) 
 			return manifest.Manifest{}, err
 		}
 		result.Artifacts = append(result.Artifacts, artifact)
+		if s.afterArtifact != nil {
+			if err := s.afterArtifact(index + 1); err != nil {
+				return manifest.Manifest{}, fmt.Errorf("after artifact %d: %w", index+1, err)
+			}
+		}
 	}
 	if err := result.Validate(); err != nil {
 		return manifest.Manifest{}, fmt.Errorf("validate generated manifest: %w", err)

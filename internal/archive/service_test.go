@@ -231,6 +231,85 @@ func TestServiceDeleteLocalArchive(t *testing.T) {
 	}
 }
 
+func TestServiceInterruptedCreateDoesNotPublishManifest(t *testing.T) {
+	base := t.TempDir()
+	repositoryRoot := filepath.Join(base, "repository")
+	target := initializeArchiveRepository(t, repositoryRoot)
+	source := filepath.Join(base, "source")
+	writeArchiveTestFile(t, filepath.Join(source, "one.txt"), []byte("first"))
+	writeArchiveTestFile(t, filepath.Join(source, "two.txt"), []byte("second"))
+
+	interrupted := errors.New("simulated interruption")
+	service := NewService()
+	service.afterArtifact = func(part int) error {
+		if part == 1 {
+			return interrupted
+		}
+		return nil
+	}
+	_, err := service.Create(context.Background(), app.CreateArchiveRequest{
+		Repository: target,
+		Paths:      []string{source},
+	})
+	if !errors.Is(err, interrupted) {
+		t.Fatalf("Create() error = %v, want simulated interruption", err)
+	}
+
+	store, err := localrepo.NewStore(repositoryRoot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	objects, err := store.List(context.Background(), "archives")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(objects) != 1 || path.Base(objects[0].Key) != "part-0001.zip" {
+		t.Errorf("objects after interruption = %#v, want one unpublished part", objects)
+	}
+	archives, err := NewService().List(context.Background(), target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(archives) != 0 {
+		t.Errorf("List() published interrupted archive = %#v", archives)
+	}
+}
+
+func TestServiceRestoreRejectsPathTraversalInStoredManifest(t *testing.T) {
+	base := t.TempDir()
+	repositoryRoot := filepath.Join(base, "repository")
+	target := initializeArchiveRepository(t, repositoryRoot)
+	source := filepath.Join(base, "source.txt")
+	writeArchiveTestFile(t, source, []byte("contents"))
+
+	created, err := NewService().Create(context.Background(), app.CreateArchiveRequest{
+		Repository: target,
+		Paths:      []string{source},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for index := range created.Entries {
+		if created.Entries[index].Type == manifest.EntryTypeFile {
+			created.Entries[index].Path = "../escaped.txt"
+		}
+	}
+	overwriteStoredManifest(t, repositoryRoot, created)
+
+	err = NewService().Restore(context.Background(), app.RestoreArchiveRequest{
+		Repository: target,
+		ArchiveID:  created.ArchiveID,
+		TargetDir:  filepath.Join(base, "restore"),
+		Verify:     true,
+	})
+	if err == nil || !strings.Contains(err.Error(), "unsafe archive path") {
+		t.Fatalf("Restore() error = %v, want unsafe path error", err)
+	}
+	if _, err := os.Stat(filepath.Join(base, "escaped.txt")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("restore wrote outside target for a malicious manifest")
+	}
+}
+
 func TestServiceVerifyUsesManifestArtifactLocation(t *testing.T) {
 	base := t.TempDir()
 	repositoryRoot := filepath.Join(base, "repository")
