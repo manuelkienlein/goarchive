@@ -10,7 +10,6 @@ import (
 	"io"
 	"io/fs"
 	"os"
-	"path"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -18,7 +17,7 @@ import (
 	"GoArchive/internal/repository"
 )
 
-var ErrObjectExists = errors.New("repository object already exists")
+var ErrObjectExists = repository.ErrObjectExists
 
 type Store struct {
 	root string
@@ -195,7 +194,7 @@ func (s *Store) Delete(ctx context.Context, key string) error {
 func (s *Store) List(ctx context.Context, prefix string) ([]repository.ObjectInfo, error) {
 	if prefix != "" {
 		prefix = strings.TrimSuffix(prefix, "/")
-		if _, err := validateKey(prefix); err != nil {
+		if _, err := repository.ValidateKey(prefix); err != nil {
 			return nil, fmt.Errorf("invalid prefix: %w", err)
 		}
 	}
@@ -246,7 +245,7 @@ func (s *Store) List(ctx context.Context, prefix string) ([]repository.ObjectInf
 }
 
 func (s *Store) pathForKey(key string) (string, error) {
-	clean, err := validateKey(key)
+	clean, err := repository.ValidateKey(key)
 	if err != nil {
 		return "", err
 	}
@@ -256,24 +255,6 @@ func (s *Store) pathForKey(key string) (string, error) {
 		return "", fmt.Errorf("object key %q escapes repository root", key)
 	}
 	return target, nil
-}
-
-func validateKey(key string) (string, error) {
-	if key == "" {
-		return "", errors.New("object key must not be empty")
-	}
-	if strings.Contains(key, "\\") {
-		return "", fmt.Errorf("object key %q must use forward slashes", key)
-	}
-	clean := path.Clean(key)
-	if clean != key || clean == "." || strings.HasPrefix(clean, "/") || clean == ".." || strings.HasPrefix(clean, "../") {
-		return "", fmt.Errorf("unsafe object key %q", key)
-	}
-	converted := filepath.FromSlash(clean)
-	if filepath.IsAbs(converted) || filepath.VolumeName(converted) != "" {
-		return "", fmt.Errorf("unsafe object key %q", key)
-	}
-	return clean, nil
 }
 
 func (s *Store) rejectSymlinks(target string, includeTarget bool) error {

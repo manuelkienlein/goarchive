@@ -20,7 +20,7 @@ import (
 )
 
 func (s *Service) Restore(ctx context.Context, request app.RestoreArchiveRequest) error {
-	value, archivePrefix, store, err := loadArchive(ctx, request.Repository, request.ArchiveID)
+	value, archivePrefix, store, err := s.loadArchive(ctx, request.Repository, request.ArchiveID)
 	if err != nil {
 		return err
 	}
@@ -35,7 +35,7 @@ func (s *Service) Restore(ctx context.Context, request app.RestoreArchiveRequest
 		return err
 	}
 
-	root, err := prepareRestoreRoot(request.TargetDir, store.Root())
+	root, err := prepareRestoreRoot(request.TargetDir, localStoreRoot(store))
 	if err != nil {
 		return err
 	}
@@ -51,7 +51,7 @@ func (s *Service) Restore(ctx context.Context, request app.RestoreArchiveRequest
 	}
 
 	verification := app.VerifyArchiveResult{}
-	if err := processArchiveFiles(ctx, store, archivePrefix, value, false, func(entry manifest.Entry, zipped *zip.File) error {
+	if err := processArchiveFiles(ctx, store, request.Repository.WorkingDir, archivePrefix, value, false, func(entry manifest.Entry, zipped *zip.File) error {
 		return restoreZIPEntry(ctx, root, entry, zipped, request.Overwrite)
 	}, &verification); err != nil {
 		return err
@@ -86,7 +86,7 @@ func prepareRestoreRoot(target, repositoryRoot string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if pathsOverlap(planned, repositoryRoot) {
+	if repositoryRoot != "" && pathsOverlap(planned, repositoryRoot) {
 		return "", fmt.Errorf("restore target %q overlaps repository root %q", target, repositoryRoot)
 	}
 	if err := os.MkdirAll(planned, 0o750); err != nil {

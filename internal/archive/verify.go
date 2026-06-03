@@ -10,15 +10,16 @@ import (
 	"math"
 	"os"
 	"path"
+	"path/filepath"
 	"strings"
 
 	"GoArchive/internal/app"
 	"GoArchive/internal/manifest"
-	localrepo "GoArchive/internal/repository/local"
+	"GoArchive/internal/repository"
 )
 
-func (*Service) Verify(ctx context.Context, request app.VerifyArchiveRequest) (app.VerifyArchiveResult, error) {
-	value, archivePrefix, store, err := loadArchive(ctx, request.Repository, request.ArchiveID)
+func (s *Service) Verify(ctx context.Context, request app.VerifyArchiveRequest) (app.VerifyArchiveResult, error) {
+	value, archivePrefix, store, err := s.loadArchive(ctx, request.Repository, request.ArchiveID)
 	if err != nil {
 		return app.VerifyArchiveResult{}, err
 	}
@@ -27,7 +28,7 @@ func (*Service) Verify(ctx context.Context, request app.VerifyArchiveRequest) (a
 	}
 
 	result := app.VerifyArchiveResult{}
-	if err := processArchiveFiles(ctx, store, archivePrefix, value, request.ArtifactsOnly, func(entry manifest.Entry, zipped *zip.File) error {
+	if err := processArchiveFiles(ctx, store, request.Repository.WorkingDir, archivePrefix, value, request.ArtifactsOnly, func(entry manifest.Entry, zipped *zip.File) error {
 		result.Files++
 		result.FileBytes += entry.Size
 		return verifyZIPEntry(ctx, entry, zipped)
@@ -41,7 +42,8 @@ type zipEntryProcessor func(manifest.Entry, *zip.File) error
 
 func processArchiveFiles(
 	ctx context.Context,
-	store *localrepo.Store,
+	store repository.Store,
+	workingDir string,
 	archivePrefix string,
 	value manifest.Manifest,
 	artifactsOnly bool,
@@ -72,7 +74,7 @@ func processArchiveFiles(
 		if artifact.Format != "zip" {
 			return fmt.Errorf("artifact %q uses unsupported format %q", artifact.Key, artifact.Format)
 		}
-		file, info, err := openLocalArtifact(ctx, store, path.Join(archivePrefix, artifact.Key))
+		file, info, err := openArtifact(ctx, store, workingDir, path.Join(archivePrefix, artifact.Key))
 		if err != nil {
 			return err
 		}
@@ -140,21 +142,69 @@ func processArchiveFiles(
 	return nil
 }
 
-func openLocalArtifact(ctx context.Context, store *localrepo.Store, key string) (*os.File, localObjectInfo, error) {
-	reader, info, err := store.Open(ctx, key)
-	if err != nil {
-		return nil, localObjectInfo{}, err
-	}
-	file, ok := reader.(*os.File)
-	if !ok {
-		reader.Close()
-		return nil, localObjectInfo{}, fmt.Errorf("local object %q does not support random access", key)
-	}
-	return file, localObjectInfo{Size: info.Size}, nil
+type artifactFile struct {
+	*os.File
+	temporaryPath string
 }
 
-type localObjectInfo struct {
-	Size int64
+func (file *artifactFile) Close() error {
+	closeErr := file.File.Close()
+	if file.temporaryPath != "" {
+		if removeErr := os.Remove(file.temporaryPath); closeErr == nil {
+			closeErr = removeErr
+		}
+	}
+	return closeErr
+}
+
+func openArtifact(ctx context.Context, store repository.Store, workingDir, key string) (*artifactFile, repository.ObjectInfo, error) {
+	reader, info, err := store.Open(ctx, key)
+	if err != nil {
+		return nil, repository.ObjectInfo{}, err
+	}
+	file, ok := reader.(*os.File)
+	if ok {
+		return &artifactFile{File: file}, info, nil
+	}
+	if workingDir != "" {
+		if err := os.MkdirAll(workingDir, 0o700); err != nil {
+			reader.Close()
+			return nil, repository.ObjectInfo{}, fmt.Errorf("create archive working directory: %w", err)
+		}
+	}
+	temporary, err := os.CreateTemp(workingDir, ".goarchive-s3-download-*")
+	if err != nil {
+		reader.Close()
+		return nil, repository.ObjectInfo{}, fmt.Errorf("create temporary artifact %q: %w", key, err)
+	}
+	temporaryPath := temporary.Name()
+	cleanup := func() {
+		temporary.Close()
+		os.Remove(temporaryPath)
+	}
+	written, copyErr := io.Copy(temporary, archiveContextReader{ctx: ctx, reader: reader})
+	closeErr := reader.Close()
+	if copyErr != nil {
+		cleanup()
+		return nil, repository.ObjectInfo{}, fmt.Errorf("download artifact %q: %w", key, copyErr)
+	}
+	if closeErr != nil {
+		cleanup()
+		return nil, repository.ObjectInfo{}, fmt.Errorf("close downloaded artifact %q: %w", key, closeErr)
+	}
+	if written != info.Size {
+		cleanup()
+		return nil, repository.ObjectInfo{}, fmt.Errorf("download artifact %q: wrote %d bytes, expected %d", key, written, info.Size)
+	}
+	if err := temporary.Sync(); err != nil {
+		cleanup()
+		return nil, repository.ObjectInfo{}, fmt.Errorf("sync downloaded artifact %q: %w", key, err)
+	}
+	if _, err := temporary.Seek(0, io.SeekStart); err != nil {
+		cleanup()
+		return nil, repository.ObjectInfo{}, fmt.Errorf("rewind downloaded artifact %q: %w", key, err)
+	}
+	return &artifactFile{File: temporary, temporaryPath: filepath.Clean(temporaryPath)}, info, nil
 }
 
 func checksumReader(ctx context.Context, reader io.Reader) (string, error) {
@@ -184,7 +234,7 @@ func verifyZIPEntry(ctx context.Context, entry manifest.Entry, zipped *zip.File)
 	return nil
 }
 
-func verifyObjectLayout(ctx context.Context, store *localrepo.Store, archivePrefix string, value manifest.Manifest) error {
+func verifyObjectLayout(ctx context.Context, store repository.Store, archivePrefix string, value manifest.Manifest) error {
 	expected := map[string]struct{}{path.Join(archivePrefix, "manifest.json"): {}}
 	for _, artifact := range value.Artifacts {
 		expected[path.Join(archivePrefix, artifact.Key)] = struct{}{}

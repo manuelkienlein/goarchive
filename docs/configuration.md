@@ -66,25 +66,54 @@ repositories:
 
 Relative Werte in `local.path` werden relativ zur tatsächlich geladenen
 Konfigurationsdatei aufgelöst. Wird keine Datei geladen, ist das aktuelle
-Arbeitsverzeichnis die Basis.
+Arbeitsverzeichnis die Basis. Dasselbe gilt für `working_dir`; S3-Uploads und
+-Downloads verwenden dieses Verzeichnis für temporär gespulte Objekte.
 
 ## Repository-Einstellungen
 
 | Feld | Pflicht | Beschreibung |
 | --- | --- | --- |
 | `description` | nein | Freitext zur Verwendung des Repositories |
-| `backend` | ja | `local` oder vorbereitetes `s3` |
+| `backend` | ja | `local` oder `s3` |
 | `local.path` | für `local` | Zielverzeichnis des lokalen Repositories |
 | `s3.bucket` | für `s3` | Bucket-Name |
 | `s3.prefix` | nein | Objekt-Präfix innerhalb des Buckets |
 | `s3.region` | nein | AWS-Region |
 | `s3.endpoint` | nein | Endpoint für S3-kompatiblen Storage |
+| `s3.path_style` | nein | Path-Style-Adressierung statt virtueller Hosts aktivieren |
 
-Die S3-Konfiguration wird bereits validiert und angezeigt. Repository-Zugriff,
-Upload und Restore über S3 sind jedoch noch nicht implementiert.
+Ein S3-Prefix muss ein bereinigter relativer Object-Key ohne führenden oder
+abschließenden Slash sein. `endpoint` muss eine absolute HTTP(S)-URL sein.
+`path_style: true` wird typischerweise für lokale oder S3-kompatible Dienste
+benötigt; bei AWS S3 bleibt der Standard `false`.
 
-Zugangsdaten gehören nicht in die YAML-Datei. Die spätere Implementierung soll
-die übliche AWS Credential Chain verwenden.
+Zugangsdaten gehören nicht in die YAML-Datei. GoArchive verwendet die übliche
+AWS Credential Chain des AWS SDK, beispielsweise Umgebungsvariablen, lokale
+AWS-Profile oder die Rolle der Laufzeitumgebung.
+
+```yaml
+repositories:
+  s3-cold:
+    backend: s3
+    s3:
+      bucket: archive-bucket
+      prefix: goarchive/family
+      region: eu-central-1
+      # endpoint: http://127.0.0.1:9000
+      # path_style: true
+    archive:
+      part_size: 1GiB
+```
+
+Objekte ab 16 MiB werden als Multipart-Upload mit mindestens 16-MiB-Parts
+hochgeladen; bei sehr großen Objekten wächst die Part-Größe automatisch, damit
+das S3-Limit von 10.000 Parts eingehalten wird. Der Adapter nutzt die
+Standard-Retry-Strategie des AWS SDK und wiederholt einzelne Parts zusätzlich.
+Nach einem Abbruch werden bereits vollständig übertragene Parts beim nächsten
+Upload desselben Object Keys per Größe und Prüfsumme geprüft und
+wiederverwendet. Unvollständige Multipart-Uploads bleiben für diesen Resume
+serverseitig bestehen; eine Bucket-Lifecycle-Regel sollte sehr alte Uploads
+später abbrechen.
 
 ## Archiv-Einstellungen
 
@@ -143,6 +172,7 @@ verwaltet werden:
 ```bash
 goarchive repository add workstation --path ./archives --init
 goarchive repository add external --path /Volumes/Archive/goarchive
+goarchive repository add s3-cold --backend s3 --bucket archive-bucket --prefix goarchive --init
 goarchive repository default external
 goarchive repository remove workstation
 ```

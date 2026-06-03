@@ -570,12 +570,12 @@ func TestServiceRequiresInitializedRepository(t *testing.T) {
 
 func TestServiceRejectsUnsupportedBackend(t *testing.T) {
 	target := app.ArchiveRepository{
-		Name: "remote", Backend: "s3", Location: "s3://bucket/prefix",
+		Name: "remote", Backend: "ftp", Location: "ftp://example/prefix",
 		Format: "zip", Compression: "deflate", CompressionLevel: 6, PartSize: "1MiB",
 	}
 	_, err := NewService().Create(context.Background(), app.CreateArchiveRequest{Repository: target, Paths: []string{"source"}})
-	if !errors.Is(err, app.ErrNotImplemented) {
-		t.Fatalf("Create() error = %v, want ErrNotImplemented", err)
+	if err == nil || !strings.Contains(err.Error(), "unsupported repository backend") {
+		t.Fatalf("Create() error = %v, want unsupported-backend error", err)
 	}
 }
 

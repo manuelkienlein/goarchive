@@ -124,13 +124,17 @@ func inventorySources(ctx context.Context, inputs []string, repositoryRoot strin
 }
 
 func normalizeSources(inputs []string, repositoryRoot string) ([]sourceRoot, error) {
-	repositoryPhysical, err := filepath.EvalSymlinks(repositoryRoot)
-	if err != nil {
-		return nil, fmt.Errorf("resolve repository root: %w", err)
-	}
-	repositoryPhysical, err = filepath.Abs(repositoryPhysical)
-	if err != nil {
-		return nil, err
+	var repositoryPhysical string
+	if repositoryRoot != "" {
+		var err error
+		repositoryPhysical, err = filepath.EvalSymlinks(repositoryRoot)
+		if err != nil {
+			return nil, fmt.Errorf("resolve repository root: %w", err)
+		}
+		repositoryPhysical, err = filepath.Abs(repositoryPhysical)
+		if err != nil {
+			return nil, err
+		}
 	}
 
 	roots := make([]sourceRoot, 0, len(inputs))
@@ -155,7 +159,7 @@ func normalizeSources(inputs []string, repositoryRoot string) ([]sourceRoot, err
 		if err != nil {
 			return nil, err
 		}
-		if pathsOverlap(physical, repositoryPhysical) {
+		if repositoryPhysical != "" && pathsOverlap(physical, repositoryPhysical) {
 			return nil, fmt.Errorf("source %q overlaps repository root %q", input, repositoryRoot)
 		}
 

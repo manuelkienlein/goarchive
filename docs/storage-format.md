@@ -1,8 +1,8 @@
 # Repository- und Archivformat
 
-Das Speicherformat ist unabhängig vom späteren Storage-Backend aufgebaut. Ein
-lokales Repository bildet Objekt-Keys direkt als relative Pfade ab; ein
-künftiges S3-Backend kann dieselben Keys als S3-Objekte verwenden.
+Das Speicherformat ist unabhängig vom Storage-Backend aufgebaut. Ein lokales
+Repository bildet Objekt-Keys direkt als relative Pfade ab; das S3-Backend
+verwendet dieselben Keys unter dem konfigurierten Bucket-Prefix.
 
 ## Repository-Layout
 
@@ -151,9 +151,10 @@ Daten-Parts schreiben -> Checksums erfassen -> Manifest validieren -> Manifest s
 gültigen Manifest. Ein abgebrochener Lauf kann Daten-Parts hinterlassen, wird
 aber nicht als erfolgreiches Archiv angezeigt.
 
-Der lokale Object Store veröffentlicht einzelne Objekte atomar und verweigert
-das Überschreiben bestehender Objekte. Archive sind dadurch nach ihrer
-Veröffentlichung unveränderlich.
+Beide Object Stores verweigern das Überschreiben bestehender Objekte. Lokal
+werden temporäre Dateien atomar veröffentlicht. S3 verwendet bedingte Writes;
+große Objekte werden aus checksum-geprüften Multipart-Parts zusammengesetzt.
+Archive sind dadurch nach ihrer Veröffentlichung unveränderlich.
 
 Eine Löschung ist ein separater, expliziter Workflow. `archive delete` prüft
 zuerst Manifest und Object-Layout und entfernt dann das Manifest als

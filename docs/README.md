@@ -1,10 +1,10 @@
 # GoArchive-Dokumentation
 
 GoArchive archiviert Dateien und Verzeichnisse in versionierten Repositories.
-Der aktuelle Stand unterstützt lokale Repositories, mehrteilige ZIP-Archive,
-SHA-256-Prüfung und sichere Wiederherstellung. Die Architektur trennt
-Speicherung und Archivformat, sodass später S3 und weitere Konverter ergänzt
-werden können.
+Der aktuelle Stand unterstützt lokale und S3-Repositories, mehrteilige
+ZIP-Archive, SHA-256-Prüfung und sichere Wiederherstellung. Die Architektur
+trennt Speicherung und Archivformat, sodass weitere Backends und Konverter
+ergänzt werden können.
 
 ## Einstieg
 
@@ -29,7 +29,7 @@ werden können.
 | Archiv erstellen | Verfügbar | ZIP-Parts, Metadaten und SHA-256-Prüfsummen |
 | Archiv prüfen/löschen | Verfügbar | Integritätsprüfung und bestätigte Löschung |
 | Wiederherstellung | Verfügbar | Dateien, Verzeichnisse, Metadaten und Symlinks |
-| S3-Backend | Geplant | Konfiguration ist modelliert, Zugriff fehlt noch |
+| S3-Backend | Verfügbar | AWS Credential Chain, S3-kompatible Endpoints, Multipart, Retry und Resume |
 | Modernisierung | Teilweise | Read-only Planung und validierte BMP→PNG-Konvertierung |
 
 ## Wichtige Eigenschaften des aktuellen Formats

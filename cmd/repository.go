@@ -188,11 +188,23 @@ func repositoryRequest(cfg appconfig.Config, selected string) (app.RepositoryReq
 			return app.RepositoryRequest{}, err
 		}
 	}
+	workingDir, err := cfg.ResolveWorkingDir()
+	if err != nil {
+		return app.RepositoryRequest{}, err
+	}
 	return app.RepositoryRequest{
 		Name:        name,
 		Description: configured.Description,
 		Backend:     configured.Backend,
 		Location:    location,
+		WorkingDir:  workingDir,
+		S3: app.S3Repository{
+			Bucket:    configured.S3.Bucket,
+			Prefix:    configured.S3.Prefix,
+			Region:    configured.S3.Region,
+			Endpoint:  configured.S3.Endpoint,
+			PathStyle: configured.S3.PathStyle,
+		},
 	}, nil
 }
 

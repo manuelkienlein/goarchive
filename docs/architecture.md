@@ -4,14 +4,12 @@
 
 GoArchive soll Dateien und Verzeichnisse lokal untersuchen, in handhabbare
 Pakete bündeln und in ein konfiguriertes Archiv-Repository schreiben. Dieselben
-Archive müssen prüfbar und wiederherstellbar sein. Ein Repository kann lokal
-liegen oder später durch S3 beziehungsweise einen S3-kompatiblen Object Store
-bereitgestellt werden.
+Archive müssen prüfbar und wiederherstellbar sein. Ein Repository kann lokal,
+in S3 oder in einem S3-kompatiblen Object Store liegen.
 
-Noch nicht Teil der aktuellen Implementierung sind S3-Transfers,
-Multipart-Upload, Video-/Bildkonvertierung, repository-weite Deduplizierung,
-Verschlüsselung und Retention. Für diese Funktionen existieren nur die Grenzen
-im Code.
+Noch nicht Teil der aktuellen Implementierung sind weitere Bild-, Dokument-
+und Video-Konverter, repository-weite Deduplizierung, Verschlüsselung und
+Retention.
 
 ## Begriffe
 
@@ -39,22 +37,23 @@ Use-Case Interfaces (internal/app/)
                  ▼
 Storage Port (internal/repository/)
         ├── Local filesystem adapter
-        └── S3 adapter (später)
+        └── S3 adapter
 
 Durable domain model: internal/manifest/
 Configuration:        internal/config/
 ```
 
-Cobra kennt keine ZIP-, S3- oder FFmpeg-Details. Ein späterer Service kann
-deshalb direkt getestet und auch außerhalb der CLI verwendet werden. Lokaler
-Speicher und S3 implementieren dasselbe Object-Store-Interface.
+Cobra kennt keine ZIP-, S3- oder FFmpeg-Details. Die Services können deshalb
+direkt getestet und auch außerhalb der CLI verwendet werden. Lokaler Speicher
+und S3 implementieren dasselbe Object-Store-Interface; ein Dispatcher wählt
+für Repository-Lifecycle-Operationen das konfigurierte Backend aus.
 
 ## Repository-Konfiguration
 
 Repositories werden zunächst deklarativ in `.goarchive.yaml` angelegt. Jedes
 Repository besitzt ein Backend und eigene Packaging-Einstellungen. Die Config
-enthält absichtlich keine S3-Zugangsdaten; dafür soll die AWS Credential Chain
-verwendet werden.
+enthält absichtlich keine S3-Zugangsdaten; dafür wird die AWS Credential Chain
+verwendet.
 
 Relative Pfade lokaler Repositories werden relativ zum Speicherort der
 Konfigurationsdatei aufgelöst, nicht relativ zum jeweiligen Aufrufverzeichnis.
@@ -83,6 +82,8 @@ repositories:
       bucket: archive-bucket
       prefix: family
       region: eu-central-1
+      # endpoint: http://127.0.0.1:9000
+      # path_style: true
 ```
 
 `part_size` gruppiert Dateien nach ihrer unkomprimierten Gesamtgröße in
@@ -115,13 +116,24 @@ publiziert. Ein Archiv gilt nur dann als vollständig, wenn sein Manifest
 vorhanden und gültig ist. So entsteht ohne serverseitige Transaktion ein
 einfaches Commit-Protokoll.
 
-Der lokale Object Store ist bereits implementiert. Neue Objekte werden in eine
-temporäre Datei im Zielverzeichnis gestreamt, gleichzeitig mit SHA-256 gehasht,
-auf erwartete Größe und Prüfsumme geprüft und synchronisiert. Erst danach wird
-die Datei atomar veröffentlicht. Bestehende Object Keys werden nie
-überschrieben. Unsichere Keys mit absoluten Pfaden oder `..`, Symlinks innerhalb
-des Repository-Baums und nach einem Abbruch liegengebliebene Temp-Objekte führen
-bei der Prüfung zu einem Fehler.
+Der lokale Object Store streamt neue Objekte in eine temporäre Datei im
+Zielverzeichnis. Dabei werden sie mit SHA-256 gehasht, auf erwartete Größe und
+Prüfsumme geprüft und synchronisiert. Erst danach wird die Datei atomar
+veröffentlicht. Bestehende Object Keys werden nie überschrieben. Unsichere Keys
+mit absoluten Pfaden oder `..`, Symlinks innerhalb des Repository-Baums und
+nach einem Abbruch liegengebliebene Temp-Objekte führen bei der Prüfung zu
+einem Fehler.
+
+Der S3-Adapter verwendet dieselben logischen Keys unter dem konfigurierten
+Prefix. Eingehende Streams werden im lokalen `working_dir` gespult, damit Größe
+und SHA-256 vor dem Upload feststehen. Kleine Objekte werden mit einem
+bedingten `PutObject` unveränderlich veröffentlicht. Ab 16 MiB wird ein
+Multipart-Upload mit mindestens 16-MiB-Parts verwendet; für sehr große Objekte
+wächst die Part-Größe automatisch. Jeder Part trägt MD5 und SHA-256; bereits
+vorhandene Parts eines unvollständigen Uploads werden vor der
+Wiederverwendung gegen Größe und Prüfsumme des gespoolten Payloads geprüft.
+Neben dem Standard-Retry des AWS SDK besitzt jeder Part begrenzte zusätzliche
+Versuche. Ein abgebrochener Upload bleibt für einen späteren Resume erhalten.
 
 ## Manifest
 
@@ -200,7 +212,7 @@ Index oder ein geshardetes/streambares Manifest möglich, ohne alte Manifeste zu
 6. Vollständiges Manifest validieren und zuletzt veröffentlichen.
 7. Temporäre Daten nur nach erfolgreichem Commit entfernen.
 
-Dieser Ablauf ist für lokale ZIP-Archive implementiert. Quellen werden vor dem
+Dieser Ablauf ist für lokale und S3-basierte ZIP-Archive implementiert. Quellen werden vor dem
 Schreiben vollständig inventarisiert. Überlappende Quellen, spezielle Dateien
 wie Sockets sowie Quellen, die das Ziel-Repository enthalten oder darin liegen,
 werden abgelehnt. Reguläre Dateien werden genau einem ZIP-Part zugeordnet;
@@ -210,15 +222,18 @@ der Vorgang ab. Erst nach allen erfolgreich gespeicherten Parts wird
 `manifest.json` veröffentlicht. `archive list` ignoriert damit unvollständige
 Versuche ohne Manifest.
 
-Ein späterer Resume-Modus kann bereits vorhandene, checksum-identische
-Artifacts wiederverwenden. Der erste Stand sollte lieber vollständig und
-deterministisch neu starten.
+Bei S3 kann ein erneut gestarteter Upload für denselben Object Key bereits
+vollständig übertragene, checksum-identische Multipart-Parts wiederverwenden.
+Die Archiv-ID wird bei einem vollständig neu gestarteten `archive create`
+absichtlich neu erzeugt; Resume wirkt daher auf Wiederholungen desselben
+Objekt-Uploads, nicht auf eine globale Wiederaufnahme eines gesamten
+CLI-Archivlaufs.
 
 ## Restore und Sicherheit
 
 - Zielpfade werden erneut normalisiert und gegen Path Traversal geprüft.
-- Ein Restore in das Repository oder in einen übergeordneten Pfad des
-  Repositories wird abgelehnt.
+- Bei lokalen Repositories wird ein Restore in das Repository oder in einen
+  übergeordneten Pfad des Repositories abgelehnt.
 - Bestehende Dateien und Symlinks werden standardmäßig nicht überschrieben.
 - Symlinks werden als Symlinks gespeichert, beim Scan nicht verfolgt und beim
   Restore erst nach allen Dateien erzeugt.
@@ -289,7 +304,7 @@ liefern, statt pauschal jedes Legacy-Format zu ersetzen.
 3. ~~ZIP-Packager, Manifest-Erzeugung und `archive create/list` lokal implementieren.~~
 4. ~~Lokales `verify` und sicheres `restore` implementieren.~~
 5. ~~Integrationstests für Abbruch, beschädigte Parts und Path Traversal ergänzen.~~
-6. S3-Adapter mit Multipart-Upload, Retry und Resume hinzufügen.
+6. ~~S3-Adapter mit Multipart-Upload, Retry und Resume hinzufügen.~~
 7. ~~Formaterkennung und erstes read-only Policy-System ausbauen.~~
 8. ~~Ersten verlustfreien Bildkonverter BMP→PNG anbinden.~~ Weitere Bild- und
    Dokument-Konverter ergänzen; Video später über einen isolierten

@@ -23,9 +23,9 @@ Exit-Code ungleich null.
 
 ### `repository add <name>`
 
-Fügt der YAML-Konfiguration ein lokales oder zukünftiges S3-Repository hinzu.
-Das erste Repository wird automatisch Standard. Mit `--init` wird ein lokales
-Repository im selben Aufruf initialisiert.
+Fügt der YAML-Konfiguration ein lokales oder ein S3-Repository hinzu. Das erste
+Repository wird automatisch Standard. Mit `--init` wird die Destination im
+selben Aufruf initialisiert.
 
 | Option | Standard | Bedeutung |
 | --- | --- | --- |
@@ -33,13 +33,14 @@ Repository im selben Aufruf initialisiert.
 | `--path <pfad>` | keiner | Pflichtpfad für ein lokales Repository |
 | `--bucket <name>` | keiner | Pflichtangabe für ein S3-Repository |
 | `--prefix`, `--region`, `--endpoint` | leer | Weitere S3-Einstellungen |
+| `--path-style` | `false` | Path-Style-Adressierung für S3 aktivieren |
 | `--description <text>` | leer | Beschreibung |
 | `--format <format>` | `zip` | Archivformat |
 | `--compression <methode>` | `deflate` | `deflate`, `store` oder `none` |
 | `--compression-level <n>` | `6` | Kompressionsstufe |
 | `--part-size <größe>` | `1GiB` | Zielgröße je Part |
 | `--default` | `false` | Als Standard speichern |
-| `--init` | `false` | Lokale Destination direkt initialisieren |
+| `--init` | `false` | Destination direkt initialisieren |
 
 ### `repository default [name]`
 
@@ -66,21 +67,24 @@ Zeigt die aufgelöste Konfiguration eines Repositories.
 
 ### `repository init [name]`
 
-Initialisiert ein konfiguriertes lokales Repository. Ohne Namen wird das
-Standard-Repository verwendet. Das Ziel muss fehlen oder ein leeres,
-reguläres Verzeichnis sein; Symlinks als Repository-Wurzel werden abgelehnt.
+Initialisiert ein konfiguriertes lokales oder S3-Repository. Ohne Namen wird
+das Standard-Repository verwendet. Ein lokales Ziel muss fehlen oder ein
+leeres, reguläres Verzeichnis sein; Symlinks als Repository-Wurzel werden
+abgelehnt. Ein S3-Prefix muss leer sein und die nötigen List-, Lese-, Schreib-
+und Löschrechte besitzen.
 
 ### `repository check [name]`
 
-Validiert `repository.json`, die konfigurierte Repository-Identität und das
-lokale Objekt-Layout. Die Ausgabe enthält außerdem Objektanzahl und
-Gesamtgröße.
+Validiert `repository.json` und die konfigurierte Repository-Identität. Die
+Ausgabe enthält außerdem Objektanzahl und Gesamtgröße.
 
 ### `repository delete <name>`
 
-Löscht die initialisierte lokale Destination dauerhaft, behält aber ihren
+Löscht die initialisierte Destination dauerhaft, behält aber ihren
 Config-Eintrag. Der Befehl verlangt immer `--yes`. Ein Repository mit Archiven
-oder anderen Objekten wird nur mit zusätzlichem `--force` gelöscht.
+oder anderen Objekten wird nur mit zusätzlichem `--force` gelöscht. Bei S3
+werden die Objekte unter dem Prefix gelöscht, nicht der Bucket. In einem
+versionierten Bucket können ältere Objektversionen weiterhin Speicher belegen.
 
 ## Analyse
 
@@ -119,7 +123,8 @@ Inventarisiert die Quellen, erstellt ZIP-Parts und veröffentlicht danach ein
 
 Mehrere Quellen werden im Archiv unter eindeutigen Präfixen abgelegt.
 Symlinks werden erfasst, aber nicht verfolgt. Leere Verzeichnisse bleiben im
-Manifest erhalten.
+Manifest erhalten. Für S3 werden erzeugte Objekte zunächst im Working Directory
+gespult, damit Größe und SHA-256 vor der Veröffentlichung feststehen.
 
 ### `archive list`
 
@@ -217,8 +222,7 @@ go build \
   -o bin/goarchive .
 ```
 
-## Vorbereitete Kommandos
+## Noch nicht ausführbare Funktionen
 
-Operative Kommandos gegen ein Repository mit `backend: s3` liefern weiterhin
-`not implemented`. Modernisierungsziele ohne registrierten Konverter werden
-vor dem Schreiben ausdrücklich abgelehnt.
+Modernisierungsziele ohne registrierten Konverter werden vor dem Schreiben
+ausdrücklich abgelehnt.
