@@ -32,7 +32,7 @@ func NewRootCmd(out, errOut io.Writer) *cobra.Command {
 
 // NewRootCmdWithServices wires use-case implementations into the CLI. The
 // default executable provides local repositories, archives, inspection, and
-// read-only modernization planning through explicit service boundaries.
+// conservative modernization through explicit service boundaries.
 func NewRootCmdWithServices(out, errOut io.Writer, services app.Services) *cobra.Command {
 	var (
 		configFile string

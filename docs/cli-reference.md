@@ -179,6 +179,26 @@ Dateien.
 Details zu den eingebauten Regeln stehen in der
 [Modernisierungsdokumentation](modernization.md).
 
+### `modernize run <path>... --target <pfad>`
+
+Führt registrierte, sichere Konverter in einem separaten Ziel aus. Derzeit ist
+BMP→PNG verfügbar. Verzeichnisquellen erhalten im Ziel ein Verzeichnis mit dem
+Namen der Quelle; eine einzelne Datei wird direkt unter dem Ziel abgelegt.
+Nicht unterstützte Formate werden gezählt und übersprungen.
+
+Jede Ausgabe wird zunächst temporär geschrieben, erneut dekodiert und Pixel
+für Pixel mit dem BMP verglichen. Erst danach wird sie atomar ohne
+Überschreiben veröffentlicht. `modernization.json` wird zuletzt als
+Provenance-Bericht geschrieben. Schlägt ein Lauf fehl, entfernt GoArchive die
+von diesem Lauf bereits veröffentlichten Bilddateien wieder.
+
+| Option | Standard | Bedeutung |
+| --- | --- | --- |
+| `--target <pfad>` | – | Separates Ziel; erforderlich und außerhalb aller Quellen |
+| `--target-format <format>` | Policy-Ziel | Explizites Ziel; beim Run ist derzeit nur `png` für BMP registriert |
+| `--follow-symlinks` | `false` | Symlinks beim Scan verfolgen |
+| `--keep-originals=<bool>` | `true` | Muss aktiviert bleiben; Quelllöschung ist nicht implementiert |
+
 ## Sonstige Kommandos
 
 ### `config`
@@ -199,6 +219,6 @@ go build \
 
 ## Vorbereitete Kommandos
 
-`modernize run <path>...` ist bereits in den Command-Baum eingebunden, liefert
-bis zur Anbindung isolierter Konverter aber `not implemented`. Gleiches gilt
-für operative Kommandos gegen ein Repository mit `backend: s3`.
+Operative Kommandos gegen ein Repository mit `backend: s3` liefern weiterhin
+`not implemented`. Modernisierungsziele ohne registrierten Konverter werden
+vor dem Schreiben ausdrücklich abgelehnt.

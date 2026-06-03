@@ -111,6 +111,18 @@ untersucht werden:
 Datenmengen entsprechend lange dauern. Symlinks werden nur mit
 `--follow-symlinks` verfolgt.
 
+Der erste ausführbare Modernisierungsworkflow konvertiert erkannte BMP-Dateien
+verlustfrei in ein separates Ziel:
+
+```bash
+./bin/goarchive modernize run ./photos --target ./modernized
+```
+
+GoArchive behält die Originale, überschreibt keine vorhandenen Ziele und legt
+Prüfsummen, Konverterparameter und Validierungsergebnis in
+`modernization.json` ab. Andere geplante Quellformate werden bei einem Run noch
+übersprungen.
+
 ## 5. Archiv erstellen
 
 ```bash
@@ -189,8 +201,8 @@ SHA-256-Prüfung jeder tatsächlich geschriebenen Datei bleibt aktiv.
 
 `not implemented`
 : Das gewählte Backend oder Feature ist erst vorbereitet. Derzeit sind S3 und
-  `modernize run` noch nicht implementiert; `modernize plan` arbeitet bereits
-  vollständig read-only.
+  weitere Modernisierungskonverter noch nicht implementiert; BMP→PNG und
+  `modernize plan` sind verfügbar.
 
 `file already exists`
 : Der Restore würde einen vorhandenen Pfad ersetzen. Prüfe das Ziel und nutze

@@ -85,7 +85,7 @@ func newModernizePlanCmd(service app.ModernizationService) *cobra.Command {
 }
 
 func newModernizeRunCmd(service app.ModernizationService) *cobra.Command {
-	request := app.ModernizeRequest{KeepOriginals: true}
+	request := app.ModernizeRequest{KeepOriginals: true, ToolVersion: Version}
 	command := &cobra.Command{
 		Use:   "run <path>...",
 		Short: "Convert supported files into a separate target directory",
@@ -98,15 +98,28 @@ func newModernizeRunCmd(service app.ModernizationService) *cobra.Command {
 				return fmt.Errorf("--target is required")
 			}
 			request.Paths = paths
-			if err := service.Execute(cmd.Context(), request); err != nil {
+			result, err := service.Execute(cmd.Context(), request)
+			if err != nil {
 				return fmt.Errorf("run modernization: %w", err)
 			}
-			_, err := fmt.Fprintln(cmd.OutOrStdout(), "Modernization completed.")
+			if result.Converted == 0 {
+				_, err = fmt.Fprintf(cmd.OutOrStdout(), "No supported modernization candidates found (skipped: %d).\n", result.Skipped)
+				return err
+			}
+			_, err = fmt.Fprintf(
+				cmd.OutOrStdout(),
+				"Modernization completed: %d converted, %d skipped, %d input bytes, %d output bytes.\nProvenance: %s\n",
+				result.Converted,
+				result.Skipped,
+				result.InputBytes,
+				result.OutputBytes,
+				result.ProvenancePath,
+			)
 			return err
 		},
 	}
 	addModernizeFlags(command, &request)
-	command.Flags().BoolVar(&request.KeepOriginals, "keep-originals", true, "keep all source files")
+	command.Flags().BoolVar(&request.KeepOriginals, "keep-originals", true, "keep source files (must remain enabled)")
 	return command
 }
 

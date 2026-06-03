@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"time"
 
 	"GoArchive/internal/app"
 	"GoArchive/internal/inspection"
@@ -76,15 +77,25 @@ var defaultPolicies = map[string]policy{
 }
 
 type Service struct {
-	inspector app.InspectionService
+	inspector  app.InspectionService
+	converters converterRegistry
+	now        func() time.Time
 }
 
 func New() *Service {
-	return &Service{inspector: inspection.New()}
+	return &Service{
+		inspector:  inspection.New(),
+		converters: defaultConverters(),
+		now:        time.Now,
+	}
 }
 
 func NewWithInspector(inspector app.InspectionService) *Service {
-	return &Service{inspector: inspector}
+	return &Service{
+		inspector:  inspector,
+		converters: defaultConverters(),
+		now:        time.Now,
+	}
 }
 
 func (service *Service) Plan(ctx context.Context, request app.ModernizeRequest) (app.ModernizePlan, error) {
@@ -137,8 +148,4 @@ func (service *Service) Plan(ctx context.Context, request app.ModernizeRequest) 
 		return plan.Recommendations[i].SourceFormat < plan.Recommendations[j].SourceFormat
 	})
 	return plan, nil
-}
-
-func (*Service) Execute(context.Context, app.ModernizeRequest) error {
-	return fmt.Errorf("modernize run: %w", app.ErrNotImplemented)
 }

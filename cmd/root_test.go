@@ -3,6 +3,7 @@ package cmd
 import (
 	"bytes"
 	"context"
+	"image"
 	"os"
 	"path/filepath"
 	"strings"
@@ -11,6 +12,8 @@ import (
 
 	"GoArchive/internal/app"
 	"GoArchive/internal/manifest"
+
+	"golang.org/x/image/bmp"
 )
 
 func TestConfigCommand(t *testing.T) {
@@ -358,6 +361,43 @@ func TestModernizePlanCommandUsesPolicyService(t *testing.T) {
 	for _, want := range []string{"candidates: 2", "skipped: 1", "bmp", "png", "lossless", "wav", "flac"} {
 		if !strings.Contains(stdout.String(), want) {
 			t.Errorf("plan output %q does not contain %q", stdout.String(), want)
+		}
+	}
+}
+
+func TestModernizeRunCommandConvertsBMP(t *testing.T) {
+	workspace := t.TempDir()
+	source := filepath.Join(workspace, "legacy.bmp")
+	file, err := os.Create(source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := bmp.Encode(file, image.NewNRGBA(image.Rect(0, 0, 2, 1))); err != nil {
+		file.Close()
+		t.Fatal(err)
+	}
+	if err := file.Close(); err != nil {
+		t.Fatal(err)
+	}
+	target := filepath.Join(workspace, "modernized")
+
+	var stdout, stderr bytes.Buffer
+	root := NewRootCmd(&stdout, &stderr)
+	root.SetArgs([]string{"modernize", "run", source, "--target", target})
+	if err := root.Execute(); err != nil {
+		t.Fatalf("modernize run error = %v; stderr = %q", err, stderr.String())
+	}
+	for _, want := range []string{"1 converted", "0 skipped", "Provenance:"} {
+		if !strings.Contains(stdout.String(), want) {
+			t.Errorf("run output %q does not contain %q", stdout.String(), want)
+		}
+	}
+	for _, expected := range []string{
+		filepath.Join(target, "legacy.png"),
+		filepath.Join(target, "modernization.json"),
+	} {
+		if _, err := os.Stat(expected); err != nil {
+			t.Errorf("expected output %q: %v", expected, err)
 		}
 	}
 }

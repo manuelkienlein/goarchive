@@ -255,6 +255,13 @@ nach FLAC getrennt von Fällen, die wegen Metadaten, Layout, Codecs oder
 proprietären Strukturen manuell geprüft werden müssen. Ein vom Benutzer
 abweichend gesetztes Zielformat erhält grundsätzlich die Einstufung `review`.
 
+`modernize run` nutzt eine getrennte Converter-Registry. Der erste Adapter
+dekodiert BMP intern und schreibt PNG. Vor der Veröffentlichung wird das PNG
+erneut dekodiert und das vollständige RGBA-Raster mit der Quelle verglichen.
+Ausgaben und der abschließend geschriebene Provenance-Bericht werden atomar und
+ohne Überschreiben bestehender Pfade veröffentlicht. Ein fehlgeschlagener Lauf
+räumt die von ihm bereits veröffentlichten Ausgaben wieder auf.
+
 Der Scanner behandelt überlappende Eingabepfade nur einmal. Symlinks werden
 gezählt, standardmäßig aber nicht verfolgt. `--follow-symlinks` aktiviert das
 Folgen mit einer Erkennung bereits besuchter Verzeichnisse, damit Zyklen nicht
@@ -284,5 +291,6 @@ liefern, statt pauschal jedes Legacy-Format zu ersetzen.
 5. ~~Integrationstests für Abbruch, beschädigte Parts und Path Traversal ergänzen.~~
 6. S3-Adapter mit Multipart-Upload, Retry und Resume hinzufügen.
 7. ~~Formaterkennung und erstes read-only Policy-System ausbauen.~~
-8. Erste verlustfreie Bild-/Dokument-Konverter anbinden; Video später über
-   einen isolierten FFmpeg-Adapter.
+8. ~~Ersten verlustfreien Bildkonverter BMP→PNG anbinden.~~ Weitere Bild- und
+   Dokument-Konverter ergänzen; Video später über einen isolierten
+   FFmpeg-Adapter.

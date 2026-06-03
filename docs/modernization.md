@@ -1,4 +1,4 @@
-# Modernisierungsplanung
+# Modernisierung
 
 `modernize plan` untersucht Dateien read-only und schlägt für ausgewählte
 Legacy-Formate ein moderneres oder offeneres Zielformat vor. Der Planner ist
@@ -70,9 +70,41 @@ Symlinks werden standardmäßig nur gezählt und nicht verfolgt:
 goarchive modernize plan ./photos --follow-symlinks
 ```
 
+## Ausführen
+
+Der erste registrierte Konverter überträgt erkannte BMP-Raster verlustfrei nach
+PNG:
+
+```bash
+goarchive modernize run ./photos --target ./modernized
+```
+
+Eine Verzeichnisquelle `./photos` wird unter `./modernized/photos` abgebildet.
+Bei einer einzelnen Quelldatei liegt die PNG-Datei direkt im Ziel. Die
+Dateiendung ist für die Auswahl nicht maßgeblich; entscheidend ist der erkannte
+Dateiinhalt.
+
+Für jede Konvertierung führt GoArchive folgende Prüfungen aus:
+
+1. SHA-256 und Größe der Quelle vor der Konvertierung erfassen,
+2. BMP dekodieren und PNG temporär kodieren,
+3. das Ergebnis erneut dekodieren sowie Dimensionen und RGBA-Pixel vergleichen,
+4. die Quelle erneut hashen, um Änderungen während des Laufs zu erkennen,
+5. das Ergebnis atomar veröffentlichen und `modernization.json` zuletzt
+   schreiben.
+
+Der Provenance-Bericht enthält Quell- und Zielpfad, Formate, Größen, SHA-256,
+Konvertername und -version, Parameter sowie die ausgeführten Prüfungen.
+Originale werden nie gelöscht. Bestehende Zieldateien, Symlink-Komponenten im
+Ziel und ein Ziel innerhalb oder oberhalb einer Quelle werden abgelehnt. Bei
+einem Fehler werden bereits veröffentlichte Ausgaben desselben Laufs entfernt.
+
+`--target-format png` kann explizit angegeben werden. Für andere Ziele ist noch
+kein BMP-Konverter registriert; der Run bricht dann vor dem Schreiben ab.
+
 ## Noch nicht implementiert
 
-`modernize run` und konkrete Konverter sind bewusst noch deaktiviert. Die
-spätere Ausführung soll in ein separates Ziel schreiben, Originale behalten,
-Ein- und Ausgabe prüfen und Konverter, Version, Parameter sowie Checksums als
-Provenance dokumentieren.
+WAV→FLAC sowie die mit `review` eingestuften Dokument-, Archiv- und
+Video-Konverter sind noch nicht implementiert. Solche Dateien erscheinen im
+Plan, werden von `modernize run` aber übersprungen. Verlustbehaftete oder
+strukturverändernde Konvertierungen bleiben deaktiviert.

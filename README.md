@@ -4,8 +4,8 @@ GoArchive ist eine CLI zum Analysieren, Bündeln, Archivieren, Prüfen und
 Wiederherstellen von Dateien. Die Kommandozeile basiert auf
 [Cobra](https://github.com/spf13/cobra), die Konfiguration auf
 [Viper](https://github.com/spf13/viper). Lokale Repositories und ZIP-Archive
-sind bereits nutzbar; S3 und Dateikonvertierung sind vorbereitet, aber noch
-nicht implementiert.
+sind bereits nutzbar. Die Modernisierung unterstützt als ersten ausführbaren
+Konverter BMP nach PNG; S3 ist vorbereitet, aber noch nicht implementiert.
 
 ## Dokumentation
 
@@ -38,6 +38,7 @@ go run . inspect stats ./photos
 go run . inspect stats ./photos --checksums
 go run . inspect formats ./photos
 go run . modernize plan ./photos ./documents
+go run . modernize run ./photos --target ./modernized
 ```
 
 Eine Beispielkonfiguration liegt in `.goarchive.example.yaml`. Die Anwendung
@@ -74,7 +75,8 @@ goarchive
 
 `repository add/remove/default/init/check/list/show/delete`,
 `archive create/list/verify/delete`, `restore`, `config`, `version` sowie
-`inspect stats/formats` und `modernize plan` funktionieren bereits.
+`inspect stats/formats`, `modernize plan` und die BMP→PNG-Konvertierung über
+`modernize run` funktionieren bereits.
 `repository add` pflegt die YAML-Konfiguration und kann mit `--init` eine neue
 lokale Destination direkt initialisieren. `repository default` beziehungsweise
 das Alias `repository use` speichert die Standardauswahl. `repository remove`
@@ -116,8 +118,11 @@ nur mit `--follow-symlinks` verfolgt.
 
 `modernize plan` erkennt Legacy-Kandidaten anhand ihres Inhalts und liefert
 konservative Zielprofile mit der Einstufung `lossless-content` oder `review`.
-Die Planung verändert keine Dateien. `modernize run`, S3 und externe Konverter
-sind noch nicht implementiert.
+Die Planung verändert keine Dateien. `modernize run` konvertiert derzeit BMP
+nach PNG in ein separates Ziel, vergleicht die dekodierten Rasterpixel und
+schreibt Prüfsummen sowie Konverterparameter nach `modernization.json`.
+Originale und bestehende Zieldateien werden nicht verändert. Weitere
+Konverter und S3 sind noch nicht implementiert.
 
 Details zum Einstieg und zur Bedienung stehen in der
 [Dokumentation](docs/README.md). Das Repository-Layout, Manifest-Schema,

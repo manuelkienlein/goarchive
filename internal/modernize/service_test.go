@@ -2,10 +2,19 @@ package modernize
 
 import (
 	"context"
-	"errors"
+	"encoding/json"
+	"image"
+	"image/color"
+	"image/png"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
+	"time"
 
 	"GoArchive/internal/app"
+
+	"golang.org/x/image/bmp"
 )
 
 func TestPlanBuildsConservativeRecommendations(t *testing.T) {
@@ -66,10 +75,250 @@ func TestPlanAppliesTargetFormatOverrideOnlyToCandidates(t *testing.T) {
 	}
 }
 
-func TestExecuteRemainsExplicitlyUnavailable(t *testing.T) {
-	err := New().Execute(context.Background(), app.ModernizeRequest{})
-	if !errors.Is(err, app.ErrNotImplemented) {
-		t.Fatalf("Execute() error = %v, want ErrNotImplemented", err)
+func TestExecuteConvertsBMPToValidatedPNGWithProvenance(t *testing.T) {
+	workspace := t.TempDir()
+	source := filepath.Join(workspace, "photos")
+	if err := os.MkdirAll(filepath.Join(source, "nested"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	originalPath := filepath.Join(source, "nested", "legacy.data")
+	original := image.NewNRGBA(image.Rect(0, 0, 2, 2))
+	original.Set(0, 0, color.NRGBA{R: 255, A: 255})
+	original.Set(1, 0, color.NRGBA{G: 255, A: 255})
+	original.Set(0, 1, color.NRGBA{B: 255, A: 255})
+	original.Set(1, 1, color.NRGBA{R: 120, G: 80, B: 40, A: 255})
+	writeBMP(t, originalPath, original)
+	if err := os.WriteFile(filepath.Join(source, "current.txt"), []byte("leave me alone"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	originalBytes, err := os.ReadFile(originalPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	service := New()
+	service.now = func() time.Time { return time.Date(2026, 8, 26, 10, 0, 0, 0, time.UTC) }
+	target := filepath.Join(workspace, "modernized")
+	result, err := service.Execute(context.Background(), app.ModernizeRequest{
+		Paths:         []string{source},
+		TargetDir:     target,
+		ToolVersion:   "test-version",
+		KeepOriginals: true,
+	})
+	if err != nil {
+		t.Fatalf("Execute() error = %v", err)
+	}
+	if result.Converted != 1 || result.Skipped != 1 || result.InputBytes != int64(len(originalBytes)) || result.OutputBytes == 0 {
+		t.Errorf("Execute() result = %#v", result)
+	}
+
+	outputPath := filepath.Join(target, "photos", "nested", "legacy.png")
+	output, err := os.Open(outputPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	converted, err := png.Decode(output)
+	closeErr := output.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if closeErr != nil {
+		t.Fatal(closeErr)
+	}
+	if err := comparePixels(context.Background(), original, converted); err != nil {
+		t.Fatalf("converted pixels: %v", err)
+	}
+	unchanged, err := os.ReadFile(originalPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(unchanged) != string(originalBytes) {
+		t.Error("source BMP changed")
+	}
+
+	manifestBytes, err := os.ReadFile(result.ProvenancePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var manifest provenanceManifest
+	if err := json.Unmarshal(manifestBytes, &manifest); err != nil {
+		t.Fatal(err)
+	}
+	if manifest.SchemaVersion != 1 || manifest.Tool.Version != "test-version" || !manifest.KeepOriginals || len(manifest.Entries) != 1 {
+		t.Errorf("provenance = %#v", manifest)
+	}
+	entry := manifest.Entries[0]
+	if entry.TargetPath != "photos/nested/legacy.png" || entry.SourceFormat != "bmp" || entry.TargetFormat != "png" {
+		t.Errorf("provenance entry = %#v", entry)
+	}
+	if entry.Converter.Name != "goarchive-bmp-png" || entry.Converter.Version != "1" || entry.Converter.Parameters["png_compression"] != "default" {
+		t.Errorf("converter provenance = %#v", entry.Converter)
+	}
+	if len(entry.Input.Checksums["sha256"]) != 64 || len(entry.Output.Checksums["sha256"]) != 64 {
+		t.Errorf("checksums = input:%q output:%q", entry.Input.Checksums["sha256"], entry.Output.Checksums["sha256"])
+	}
+}
+
+func TestExecuteRollsBackPublishedOutputsWhenAConversionFails(t *testing.T) {
+	workspace := t.TempDir()
+	source := filepath.Join(workspace, "source")
+	if err := os.Mkdir(source, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	writeBMP(t, filepath.Join(source, "a-good.bmp"), image.NewNRGBA(image.Rect(0, 0, 1, 1)))
+	if err := os.WriteFile(filepath.Join(source, "z-bad.bmp"), append([]byte("BM"), make([]byte, 64)...), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	target := filepath.Join(workspace, "target")
+
+	_, err := New().Execute(context.Background(), app.ModernizeRequest{
+		Paths:         []string{source},
+		TargetDir:     target,
+		KeepOriginals: true,
+	})
+	if err == nil || !strings.Contains(err.Error(), "decode BMP") {
+		t.Fatalf("Execute() error = %v, want BMP decode error", err)
+	}
+	for _, unexpected := range []string{
+		filepath.Join(target, "source", "a-good.png"),
+		filepath.Join(target, provenanceFileName),
+	} {
+		if _, statErr := os.Lstat(unexpected); !os.IsNotExist(statErr) {
+			t.Errorf("partial output %q remains after failure", unexpected)
+		}
+	}
+}
+
+func TestExecuteRejectsUnsafeOrDestructiveTargets(t *testing.T) {
+	workspace := t.TempDir()
+	source := filepath.Join(workspace, "source")
+	if err := os.Mkdir(source, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	writeBMP(t, filepath.Join(source, "photo.bmp"), image.NewNRGBA(image.Rect(0, 0, 1, 1)))
+
+	tests := []struct {
+		name    string
+		request app.ModernizeRequest
+		want    string
+	}{
+		{
+			name: "target overlaps source",
+			request: app.ModernizeRequest{
+				Paths:         []string{source},
+				TargetDir:     filepath.Join(source, "converted"),
+				KeepOriginals: true,
+			},
+			want: "overlaps source",
+		},
+		{
+			name: "source deletion",
+			request: app.ModernizeRequest{
+				Paths:         []string{source},
+				TargetDir:     filepath.Join(workspace, "target"),
+				KeepOriginals: false,
+			},
+			want: "source deletion is not supported",
+		},
+		{
+			name: "unsupported override",
+			request: app.ModernizeRequest{
+				Paths:         []string{source},
+				TargetDir:     filepath.Join(workspace, "target"),
+				TargetFormat:  "avif",
+				KeepOriginals: true,
+			},
+			want: "no converter is registered for bmp -> avif",
+		},
+		{
+			name: "dry run belongs to planning",
+			request: app.ModernizeRequest{
+				Paths:         []string{source},
+				TargetDir:     filepath.Join(workspace, "target"),
+				DryRun:        true,
+				KeepOriginals: true,
+			},
+			want: "cannot be combined with dry-run planning",
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			_, err := New().Execute(context.Background(), test.request)
+			if err == nil || !strings.Contains(err.Error(), test.want) {
+				t.Fatalf("Execute() error = %v, want %q", err, test.want)
+			}
+		})
+	}
+}
+
+func TestExecuteDoesNotOverwriteExistingTarget(t *testing.T) {
+	workspace := t.TempDir()
+	source := filepath.Join(workspace, "photo.bmp")
+	writeBMP(t, source, image.NewNRGBA(image.Rect(0, 0, 1, 1)))
+	target := filepath.Join(workspace, "target")
+	if err := os.Mkdir(target, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	output := filepath.Join(target, "photo.png")
+	if err := os.WriteFile(output, []byte("existing"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	_, err := New().Execute(context.Background(), app.ModernizeRequest{
+		Paths:         []string{source},
+		TargetDir:     target,
+		KeepOriginals: true,
+	})
+	if err == nil || !strings.Contains(err.Error(), "already exists") {
+		t.Fatalf("Execute() error = %v, want existing-target error", err)
+	}
+	contents, readErr := os.ReadFile(output)
+	if readErr != nil {
+		t.Fatal(readErr)
+	}
+	if string(contents) != "existing" {
+		t.Errorf("existing output was changed to %q", contents)
+	}
+}
+
+func TestExecuteRejectsTargetReachedThroughFollowedDirectorySymlink(t *testing.T) {
+	workspace := t.TempDir()
+	source := filepath.Join(workspace, "source")
+	external := filepath.Join(workspace, "external")
+	if err := os.Mkdir(source, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(external, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	writeBMP(t, filepath.Join(external, "photo.bmp"), image.NewNRGBA(image.Rect(0, 0, 1, 1)))
+	if err := os.Symlink(external, filepath.Join(source, "linked")); err != nil {
+		t.Skipf("symlinks are not available: %v", err)
+	}
+
+	_, err := New().Execute(context.Background(), app.ModernizeRequest{
+		Paths:          []string{source},
+		TargetDir:      filepath.Join(external, "target"),
+		KeepOriginals:  true,
+		FollowSymlinks: true,
+	})
+	if err == nil || !strings.Contains(err.Error(), "overlaps traversed source directory") {
+		t.Fatalf("Execute() error = %v, want followed-directory overlap error", err)
+	}
+}
+
+func writeBMP(t *testing.T, filePath string, value image.Image) {
+	t.Helper()
+	file, err := os.Create(filePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := bmp.Encode(file, value); err != nil {
+		file.Close()
+		t.Fatal(err)
+	}
+	if err := file.Close(); err != nil {
+		t.Fatal(err)
 	}
 }
 

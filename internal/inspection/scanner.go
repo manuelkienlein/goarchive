@@ -5,9 +5,33 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 )
 
 type fileVisitor func(string, os.FileInfo) error
+
+// WalkResult describes physical directories traversed by WalkFiles. It allows
+// callers that write elsewhere to reject targets reached through a directory
+// symlink as well as targets lexically nested below an input.
+type WalkResult struct {
+	PhysicalDirectories []string
+}
+
+// WalkFiles visits regular files below the supplied paths using the same
+// overlap and symlink rules as the inspection service. When symlinks are
+// followed, the callback receives the symlink path and the target's FileInfo.
+func WalkFiles(ctx context.Context, paths []string, followSymlinks bool, visit func(string, os.FileInfo) error) (WalkResult, error) {
+	s, err := runScan(ctx, paths, followSymlinks, visit)
+	if err != nil {
+		return WalkResult{}, err
+	}
+	directories := make([]string, 0, len(s.seenDirs))
+	for directory := range s.seenDirs {
+		directories = append(directories, directory)
+	}
+	sort.Strings(directories)
+	return WalkResult{PhysicalDirectories: directories}, nil
+}
 
 type scanCounts struct {
 	directories int64
@@ -25,11 +49,19 @@ type scanner struct {
 }
 
 func scan(ctx context.Context, paths []string, followSymlinks bool, visitFile fileVisitor) (scanCounts, error) {
+	s, err := runScan(ctx, paths, followSymlinks, visitFile)
+	if err != nil {
+		return scanCounts{}, err
+	}
+	return s.counts, nil
+}
+
+func runScan(ctx context.Context, paths []string, followSymlinks bool, visitFile fileVisitor) (*scanner, error) {
 	if len(paths) == 0 {
-		return scanCounts{}, fmt.Errorf("at least one path is required")
+		return nil, fmt.Errorf("at least one path is required")
 	}
 
-	s := scanner{
+	s := &scanner{
 		ctx:            ctx,
 		followSymlinks: followSymlinks,
 		seenPaths:      make(map[string]struct{}),
@@ -39,13 +71,13 @@ func scan(ctx context.Context, paths []string, followSymlinks bool, visitFile fi
 	for _, input := range paths {
 		absolute, err := filepath.Abs(input)
 		if err != nil {
-			return scanCounts{}, fmt.Errorf("resolve path %q: %w", input, err)
+			return nil, fmt.Errorf("resolve path %q: %w", input, err)
 		}
 		if err := s.visit(filepath.Clean(absolute)); err != nil {
-			return scanCounts{}, err
+			return nil, err
 		}
 	}
-	return s.counts, nil
+	return s, nil
 }
 
 func (s *scanner) visit(filePath string) error {
