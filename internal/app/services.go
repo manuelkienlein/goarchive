@@ -1,0 +1,88 @@
+// Package app contains use-case boundaries called by the CLI. Concrete
+// implementations will orchestrate scanning, packaging, repositories, and
+// converters without putting business logic into Cobra commands.
+package app
+
+import (
+	"context"
+	"errors"
+
+	"GoArchive/internal/manifest"
+)
+
+var ErrNotImplemented = errors.New("feature is scaffolded but not implemented yet")
+
+type Services struct {
+	Archives   ArchiveService
+	Inspector  InspectionService
+	Modernizer ModernizationService
+}
+
+type CreateArchiveRequest struct {
+	Repository string
+	Name       string
+	Paths      []string
+}
+
+type RestoreArchiveRequest struct {
+	Repository string
+	ArchiveID  string
+	TargetDir  string
+	Verify     bool
+	Overwrite  bool
+}
+
+type ArchiveService interface {
+	Create(context.Context, CreateArchiveRequest) (manifest.Manifest, error)
+	List(context.Context, string) ([]manifest.Manifest, error)
+	Verify(context.Context, string, string) error
+	Restore(context.Context, RestoreArchiveRequest) error
+}
+
+type InspectRequest struct {
+	Paths          []string
+	FollowSymlinks bool
+	Checksums      bool
+}
+
+type Statistics struct {
+	Files       int64
+	Directories int64
+	Bytes       int64
+	ByExtension map[string]FileGroup
+}
+
+type FileGroup struct {
+	Files int64
+	Bytes int64
+}
+
+type FormatGroup struct {
+	Format string
+	Files  int64
+	Bytes  int64
+}
+
+type InspectionService interface {
+	Statistics(context.Context, InspectRequest) (Statistics, error)
+	Formats(context.Context, InspectRequest) ([]FormatGroup, error)
+}
+
+type ModernizeRequest struct {
+	Paths         []string
+	TargetDir     string
+	TargetFormat  string
+	DryRun        bool
+	KeepOriginals bool
+}
+
+type ModernizePlan struct {
+	Candidates int64
+	Skipped    int64
+	InputBytes int64
+}
+
+type ModernizationService interface {
+	Plan(context.Context, ModernizeRequest) (ModernizePlan, error)
+	Execute(context.Context, ModernizeRequest) error
+}

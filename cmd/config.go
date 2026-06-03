@@ -22,10 +22,12 @@ func newConfigCmd(current func() appconfig.Config) *cobra.Command {
 
 			_, err := fmt.Fprintf(
 				cmd.OutOrStdout(),
-				"config_file: %s\nlog_level: %s\noutput_dir: %s\n",
+				"config_file: %s\nlog_level: %s\nworking_dir: %s\ndefault_repository: %s\nrepositories: %d\n",
 				source,
 				cfg.LogLevel,
-				cfg.OutputDir,
+				cfg.WorkingDir,
+				cfg.DefaultRepository,
+				len(cfg.Repositories),
 			)
 			return err
 		},

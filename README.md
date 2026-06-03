@@ -1,6 +1,8 @@
 # GoArchive
 
-Grundgerüst für eine Go-CLI mit [Cobra](https://github.com/spf13/cobra) und
+GoArchive wird eine CLI zum Analysieren, Bündeln, Archivieren, Prüfen und
+Wiederherstellen von Dateien. Das Projekt besitzt derzeit das Architektur- und
+CLI-Grundgerüst mit [Cobra](https://github.com/spf13/cobra) und
 [Viper](https://github.com/spf13/viper).
 
 ## Starten
@@ -9,9 +11,11 @@ Grundgerüst für eine Go-CLI mit [Cobra](https://github.com/spf13/cobra) und
 go run . --help
 go run . version
 go run . config
+go run . repository list
+go run . repository show local-main
 ```
 
-Eine Beispielkonfiguration liegt in `.goarchive.yaml.example`. Die Anwendung
+Eine Beispielkonfiguration liegt in `.goarchive.example.yaml`. Die Anwendung
 sucht automatisch nach `.goarchive.yaml` im aktuellen Verzeichnis und unter
 `$XDG_CONFIG_HOME/goarchive`. Alternativ kann eine Datei explizit angegeben
 werden:
@@ -20,13 +24,36 @@ werden:
 go run . config --config ./config.yaml
 ```
 
-Alle Werte können auch per Umgebungsvariable oder Flag überschrieben werden:
+Die globalen Werte können auch per Umgebungsvariable oder Flag überschrieben
+werden:
 
 ```bash
-GOARCHIVE_LOG_LEVEL=debug go run . config --output-dir ./backup
+GOARCHIVE_LOG_LEVEL=debug go run . config --working-dir ./work
+go run . repository list --repository s3-cold
 ```
 
 Die Priorität ist: Flags, Umgebungsvariablen, Konfigurationsdatei, Standardwerte.
+
+## Vorbereiteter Command-Baum
+
+```text
+goarchive
+├── repository list|show
+├── archive create|list|verify
+├── restore
+├── inspect stats|formats
+├── modernize plan|run
+├── config
+└── version
+```
+
+`repository`, `config` und `version` funktionieren bereits. Archivierung,
+Restore, Dateianalyse und Modernisierung sind bis zu testbaren Service-Interfaces
+verdrahtet und geben momentan eine eindeutige `not implemented`-Meldung zurück.
+S3 und externe Konverter sind noch nicht eingebunden.
+
+Das geplante Repository-Layout, Manifest-Schema, Sicherheitsentscheidungen und
+die Roadmap stehen in [`docs/architecture.md`](docs/architecture.md).
 
 ## Bauen und testen
 

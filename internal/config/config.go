@@ -16,12 +16,42 @@ const envPrefix = "GOARCHIVE"
 // Config contains the application settings after Viper has merged defaults,
 // a config file, environment variables, and command-line flags.
 type Config struct {
-	LogLevel  string `mapstructure:"log_level"`
-	OutputDir string `mapstructure:"output_dir"`
+	LogLevel          string                      `mapstructure:"log_level"`
+	WorkingDir        string                      `mapstructure:"working_dir"`
+	DefaultRepository string                      `mapstructure:"default_repository"`
+	Repositories      map[string]RepositoryConfig `mapstructure:"repositories"`
 
 	// ConfigFile is the file Viper actually read. It is empty when no file was
 	// found and the application is running with defaults/environment values.
 	ConfigFile string `mapstructure:"-"`
+}
+
+// RepositoryConfig describes one logical archive repository. The backend
+// decides where objects are stored; Archive decides how data is packaged.
+type RepositoryConfig struct {
+	Description string        `mapstructure:"description"`
+	Backend     string        `mapstructure:"backend"`
+	Local       LocalConfig   `mapstructure:"local"`
+	S3          S3Config      `mapstructure:"s3"`
+	Archive     ArchiveConfig `mapstructure:"archive"`
+}
+
+type LocalConfig struct {
+	Path string `mapstructure:"path"`
+}
+
+type S3Config struct {
+	Bucket   string `mapstructure:"bucket"`
+	Prefix   string `mapstructure:"prefix"`
+	Region   string `mapstructure:"region"`
+	Endpoint string `mapstructure:"endpoint"`
+}
+
+type ArchiveConfig struct {
+	Format      string `mapstructure:"format"`
+	Compression string `mapstructure:"compression"`
+	Level       int    `mapstructure:"level"`
+	PartSize    string `mapstructure:"part_size"`
 }
 
 // Load reads configuration with the following precedence (highest first):
@@ -29,7 +59,7 @@ type Config struct {
 func Load(configFile string, flags *pflag.FlagSet) (Config, error) {
 	v := viper.New()
 	v.SetDefault("log_level", "info")
-	v.SetDefault("output_dir", "./archives")
+	v.SetDefault("working_dir", "./.goarchive-work")
 	v.SetEnvPrefix(envPrefix)
 	v.SetEnvKeyReplacer(strings.NewReplacer(".", "_", "-", "_"))
 	v.AutomaticEnv()
@@ -65,8 +95,84 @@ func Load(configFile string, flags *pflag.FlagSet) (Config, error) {
 		return Config{}, fmt.Errorf("decode config: %w", err)
 	}
 
+	cfg.applyDefaults()
 	cfg.ConfigFile = v.ConfigFileUsed()
+	if err := cfg.Validate(); err != nil {
+		return Config{}, fmt.Errorf("validate config: %w", err)
+	}
+
 	return cfg, nil
+}
+
+func (c *Config) applyDefaults() {
+	for name, repository := range c.Repositories {
+		if repository.Archive.Format == "" {
+			repository.Archive.Format = "zip"
+		}
+		if repository.Archive.Compression == "" {
+			repository.Archive.Compression = "deflate"
+		}
+		if repository.Archive.Level == 0 {
+			repository.Archive.Level = 6
+		}
+		if repository.Archive.PartSize == "" {
+			repository.Archive.PartSize = "1GiB"
+		}
+		c.Repositories[name] = repository
+	}
+}
+
+// Validate checks configuration that can be verified without connecting to a
+// repository.
+func (c Config) Validate() error {
+	if c.WorkingDir == "" {
+		return errors.New("working_dir must not be empty")
+	}
+	if c.DefaultRepository != "" {
+		if _, ok := c.Repositories[c.DefaultRepository]; !ok {
+			return fmt.Errorf("default_repository %q is not defined", c.DefaultRepository)
+		}
+	}
+
+	for name, repository := range c.Repositories {
+		if strings.TrimSpace(name) == "" {
+			return errors.New("repository name must not be empty")
+		}
+
+		switch repository.Backend {
+		case "local":
+			if repository.Local.Path == "" {
+				return fmt.Errorf("repository %q: local.path must not be empty", name)
+			}
+		case "s3":
+			if repository.S3.Bucket == "" {
+				return fmt.Errorf("repository %q: s3.bucket must not be empty", name)
+			}
+		case "":
+			return fmt.Errorf("repository %q: backend must not be empty", name)
+		default:
+			return fmt.Errorf("repository %q: unsupported backend %q", name, repository.Backend)
+		}
+	}
+
+	return nil
+}
+
+// ResolveRepository returns an explicitly selected repository, or the default
+// repository when name is empty.
+func (c Config) ResolveRepository(name string) (string, RepositoryConfig, error) {
+	if name == "" {
+		name = c.DefaultRepository
+	}
+	if name == "" {
+		return "", RepositoryConfig{}, errors.New("no repository selected; use --repository or set default_repository")
+	}
+
+	repository, ok := c.Repositories[name]
+	if !ok {
+		return "", RepositoryConfig{}, fmt.Errorf("repository %q is not defined", name)
+	}
+	return name, repository, nil
 }
 
 func bindFlags(v *viper.Viper, flags *pflag.FlagSet) error {
@@ -75,8 +181,9 @@ func bindFlags(v *viper.Viper, flags *pflag.FlagSet) error {
 	}
 
 	bindings := map[string]string{
-		"log_level":  "log-level",
-		"output_dir": "output-dir",
+		"log_level":          "log-level",
+		"working_dir":        "working-dir",
+		"default_repository": "repository",
 	}
 
 	for key, flagName := range bindings {

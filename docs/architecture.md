@@ -1,0 +1,223 @@
+# Architekturentwurf
+
+## Ziele und Grenzen
+
+GoArchive soll Dateien und Verzeichnisse lokal untersuchen, in handhabbare
+Pakete bündeln und in ein konfiguriertes Archiv-Repository schreiben. Dieselben
+Archive müssen prüfbar und wiederherstellbar sein. Ein Repository kann lokal
+liegen oder später durch S3 beziehungsweise einen S3-kompatiblen Object Store
+bereitgestellt werden.
+
+Noch nicht Teil der ersten Implementierung sind S3-Transfers, Multipart-Upload,
+echtes Packaging, Video-/Bildkonvertierung, Deduplizierung, Verschlüsselung und
+Retention. Für diese Funktionen existieren nur die Grenzen im Code.
+
+## Begriffe
+
+- **Quelle:** Eine Datei oder ein Verzeichnis, das archiviert werden soll.
+- **Repository:** Eine logische, benannte Archiv-Destination aus der Config.
+- **Archiv:** Ein unveränderlicher Snapshot einer oder mehrerer Quellen.
+- **Artifact:** Ein physisches Datenpaket, beispielsweise `part-0001.zip`.
+- **Manifest:** Versionierte Beschreibung eines Archivs, seiner Originaldateien,
+  Artifacts, Prüfsummen und Statistiken.
+- **Working Directory:** Lokaler temporärer Bereich für Scan- und Paketdaten.
+
+## Schichten
+
+```text
+Cobra CLI (cmd/)
+        │
+        ▼
+Use-Case Interfaces (internal/app/)
+        │
+        ├── Scanner / Inspector
+        ├── Packager / Archive Service
+        ├── Restore / Verify
+        └── Modernization Service
+                 │
+                 ▼
+Storage Port (internal/repository/)
+        ├── Local filesystem adapter
+        └── S3 adapter (später)
+
+Durable domain model: internal/manifest/
+Configuration:        internal/config/
+```
+
+Cobra kennt keine ZIP-, S3- oder FFmpeg-Details. Ein späterer Service kann
+deshalb direkt getestet und auch außerhalb der CLI verwendet werden. Lokaler
+Speicher und S3 implementieren dasselbe Object-Store-Interface.
+
+## Repository-Konfiguration
+
+Repositories werden zunächst deklarativ in `.goarchive.yaml` angelegt. Jedes
+Repository besitzt ein Backend und eigene Packaging-Einstellungen. Die Config
+enthält absichtlich keine S3-Zugangsdaten; dafür soll die AWS Credential Chain
+verwendet werden.
+
+```yaml
+working_dir: ./.goarchive-work
+default_repository: local-main
+
+repositories:
+  local-main:
+    backend: local
+    local:
+      path: ./archives
+    archive:
+      format: zip
+      compression: deflate
+      level: 6
+      part_size: 1GiB
+
+  s3-cold:
+    backend: s3
+    s3:
+      bucket: archive-bucket
+      prefix: family
+      region: eu-central-1
+```
+
+`part_size` soll später unabhängige Archive-Parts begrenzen. Unabhängige Parts
+sind gegenüber gesplitteten ZIP-Dateien vorzuziehen: Ein Restore einzelner
+Dateien muss dann nicht das gesamte Archiv herunterladen. Eine einzelne Datei,
+die größer als das Limit ist, erhält einen eigenen Part.
+
+## Geplantes Repository-Layout
+
+Lokale und S3-Repositories benutzen dieselben relativen Object Keys:
+
+```text
+repository.json
+archives/
+└── 2026/
+    └── 08/
+        └── 20260826T120000Z-a1b2c3/
+            ├── manifest.json
+            └── data/
+                ├── part-0001.zip
+                └── part-0002.zip
+```
+
+`repository.json` identifiziert das Repository. Die Archiv-ID besteht später
+beispielsweise aus UTC-Zeit und einem zufälligen Anteil. Artifacts werden zuerst
+unter ihrer endgültigen Archiv-ID geschrieben; `manifest.json` wird zuletzt
+publiziert. Ein Archiv gilt nur dann als vollständig, wenn sein Manifest
+vorhanden und gültig ist. So entsteht ohne serverseitige Transaktion ein
+einfaches Commit-Protokoll.
+
+## Manifest
+
+Das Schema beginnt bei Version 1. Dateipfade im Archiv sind immer relative,
+bereinigte Slash-Pfade. Absolute Pfade sowie `..` werden bereits vom Modell
+abgelehnt, damit ein manipuliertes Manifest beim Restore nicht aus dem
+Zielverzeichnis schreiben kann.
+
+Verkürztes Beispiel:
+
+```json
+{
+  "schema_version": 1,
+  "archive_id": "20260826T120000Z-a1b2c3",
+  "repository": "local-main",
+  "created_at": "2026-08-26T12:00:00Z",
+  "tool": { "name": "goarchive", "version": "0.1.0" },
+  "sources": [
+    { "path": "/data/photos", "archive_prefix": "photos" }
+  ],
+  "artifacts": [
+    {
+      "key": "data/part-0001.zip",
+      "size": 734003200,
+      "format": "zip",
+      "compression": "deflate",
+      "checksums": { "sha256": "..." }
+    }
+  ],
+  "entries": [
+    {
+      "path": "photos/2026/image.jpg",
+      "type": "file",
+      "size": 4812931,
+      "mode": 420,
+      "modified_at": "2026-08-25T09:15:00Z",
+      "media_type": "image/jpeg",
+      "format": "jpeg",
+      "checksums": { "sha256": "..." }
+    }
+  ],
+  "statistics": {
+    "files": 1,
+    "directories": 2,
+    "symlinks": 0,
+    "bytes": 4812931
+  }
+}
+```
+
+Die Dateiprüfsumme bezieht sich auf den unkomprimierten Originalinhalt. Die
+Artifact-Prüfsumme bezieht sich auf die tatsächlich gespeicherten Bytes. Damit
+kann `verify` später günstig nur Pakete oder vollständig auch alle enthaltenen
+Dateien prüfen.
+
+Bei Archiven mit Millionen Dateien kann ein einzelnes JSON-Manifest zu groß
+werden. Version 1 bleibt bewusst einfach. Später sind ein kompakter Index oder
+ein geshardetes/streambares Manifest möglich, ohne alte Manifeste zu ändern.
+
+## Archivierungsablauf
+
+1. Quellen normalisieren und Überschneidungen erkennen.
+2. Dateien ohne Folgen von Symlinks traversieren.
+3. Metadaten, Format und SHA-256 während eines Streaming-Reads erfassen.
+4. Dateien nach `part_size` zu unabhängigen Paketen gruppieren.
+5. Jedes Artifact atomar in das Repository schreiben und erneut prüfbar machen.
+6. Vollständiges Manifest validieren und zuletzt veröffentlichen.
+7. Temporäre Daten nur nach erfolgreichem Commit entfernen.
+
+Ein späterer Resume-Modus kann bereits vorhandene, checksum-identische
+Artifacts wiederverwenden. Der erste Stand sollte lieber vollständig und
+deterministisch neu starten.
+
+## Restore und Sicherheit
+
+- Zielpfade werden erneut normalisiert und gegen Path Traversal geprüft.
+- Bestehende Dateien werden standardmäßig nicht überschrieben.
+- Symlinks werden als Symlinks gespeichert, aber beim Scan nicht verfolgt.
+- Restore schreibt zunächst temporär und benennt die Datei nach erfolgreicher
+  Prüfsumme atomar um.
+- Prüfsummenprüfung ist standardmäßig aktiv.
+- Archive sind zunächst unveränderlich; Löschung und Retention werden später als
+  gesonderte, bewusst destructive Workflows entworfen.
+
+## Analyse und Modernisierung
+
+`inspect stats` soll Anzahl und Größe nach Erweiterung, MIME-Typ und erkannten
+Formaten ausgeben. Formaterkennung sollte Magic Bytes beziehungsweise
+format-spezifische Parser verwenden und nicht nur Dateiendungen vertrauen.
+
+Modernisierung ist ein eigener Workflow und verändert niemals still das
+Quellmaterial:
+
+1. `modernize plan` erkennt Kandidaten und schlägt ein Zielprofil vor.
+2. Konverter werden über eine Registry pro Format eingebunden.
+3. `modernize run` schreibt standardmäßig in ein separates Zielverzeichnis.
+4. Original-Prüfsumme, Konverter, Version, Parameter und Ergebnis-Prüfsumme
+   werden als Provenance festgehalten.
+5. Verlustbehaftete Konvertierung braucht später eine explizite Policy.
+
+„Zukunftssicher“ und „kleiner“ sind nicht immer dasselbe. Beispielsweise sind
+offene, gut dokumentierte Formate für Langzeitarchive oft wichtiger als die
+maximale Kompression. Deshalb sollte eine Policy pro Medientyp Empfehlungen
+liefern, statt pauschal jedes Legacy-Format zu ersetzen.
+
+## Empfohlene Umsetzungsschritte
+
+1. Lokalen Scanner und `inspect stats` implementieren.
+2. Lokales Repository mit `repository.json` initialisieren und prüfen.
+3. ZIP-Packager, Manifest-Erzeugung und `archive create` lokal implementieren.
+4. Lokales `verify` und sicheres `restore` implementieren.
+5. Integrationstests für Abbruch, beschädigte Parts und Path Traversal ergänzen.
+6. S3-Adapter mit Multipart-Upload, Retry und Resume hinzufügen.
+7. Formaterkennung und Policy-System ausbauen.
+8. Erste verlustfreie Bild-/Dokument-Konverter anbinden; Video später über
+   einen isolierten FFmpeg-Adapter.
