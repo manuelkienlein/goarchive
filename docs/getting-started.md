@@ -93,6 +93,9 @@ AWS_PROFILE=archive ./bin/goarchive repository add s3-cold \
 Für einen kompatiblen Dienst kann zusätzlich `--endpoint` gesetzt werden;
 `--path-style` aktiviert bei Bedarf Path-Style-Adressierung. Der Bucket muss
 bereits existieren. Das gewählte Prefix muss bei der Initialisierung leer sein.
+Eine konkrete Einrichtung für Hetzner inklusive Credentials, Endpoint,
+Lifecycle-Regel und Smoke-Test beschreibt
+[Hetzner Object Storage einrichten](hetzner-object-storage.md).
 
 ## 3. Repository initialisieren
 
