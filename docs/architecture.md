@@ -249,6 +249,12 @@ werden unter anderem verbreitete Bild-, Audio-, Video-, Kompressions- und
 Archivsignaturen sowie ZIP-basierte Container wie DOCX, XLSX, PPTX, ODF, EPUB,
 JAR und APK. Unbekannte Inhalte bleiben ausdrücklich `unknown`.
 
+`modernize plan` verwendet darauf aufbauend eine konservative Policy-Registry.
+Sie empfiehlt sichere inhaltserhaltende Migrationen wie BMP nach PNG und WAV
+nach FLAC getrennt von Fällen, die wegen Metadaten, Layout, Codecs oder
+proprietären Strukturen manuell geprüft werden müssen. Ein vom Benutzer
+abweichend gesetztes Zielformat erhält grundsätzlich die Einstufung `review`.
+
 Der Scanner behandelt überlappende Eingabepfade nur einmal. Symlinks werden
 gezählt, standardmäßig aber nicht verfolgt. `--follow-symlinks` aktiviert das
 Folgen mit einer Erkennung bereits besuchter Verzeichnisse, damit Zyklen nicht
@@ -275,8 +281,8 @@ liefern, statt pauschal jedes Legacy-Format zu ersetzen.
 2. ~~Lokales Repository mit `repository.json` initialisieren und prüfen.~~
 3. ~~ZIP-Packager, Manifest-Erzeugung und `archive create/list` lokal implementieren.~~
 4. ~~Lokales `verify` und sicheres `restore` implementieren.~~
-5. Integrationstests für Abbruch, beschädigte Parts und Path Traversal ergänzen.
+5. ~~Integrationstests für Abbruch, beschädigte Parts und Path Traversal ergänzen.~~
 6. S3-Adapter mit Multipart-Upload, Retry und Resume hinzufügen.
-7. Formaterkennung und Policy-System ausbauen.
+7. ~~Formaterkennung und erstes read-only Policy-System ausbauen.~~
 8. Erste verlustfreie Bild-/Dokument-Konverter anbinden; Video später über
    einen isolierten FFmpeg-Adapter.

@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"fmt"
+	"text/tabwriter"
 
 	"GoArchive/internal/app"
 
@@ -35,8 +36,48 @@ func newModernizePlanCmd(service app.ModernizationService) *cobra.Command {
 			if err != nil {
 				return fmt.Errorf("plan modernization: %w", err)
 			}
-			_, err = fmt.Fprintf(cmd.OutOrStdout(), "candidates: %d\nskipped: %d\ninput_bytes: %d\n", plan.Candidates, plan.Skipped, plan.InputBytes)
-			return err
+			if _, err := fmt.Fprintf(
+				cmd.OutOrStdout(),
+				"candidates: %d\nskipped: %d\ninput_bytes: %d (%s)\n",
+				plan.Candidates,
+				plan.Skipped,
+				plan.InputBytes,
+				humanBytes(plan.InputBytes),
+			); err != nil {
+				return err
+			}
+			if len(plan.Recommendations) == 0 {
+				_, err := fmt.Fprintln(cmd.OutOrStdout(), "No modernization candidates found.")
+				return err
+			}
+			writer := tabwriter.NewWriter(cmd.OutOrStdout(), 0, 4, 2, ' ', 0)
+			if _, err := fmt.Fprintln(writer, "\nSOURCE\tTARGET\tSAFETY\tFILES\tBYTES\tSIZE\tPROFILE"); err != nil {
+				return err
+			}
+			for _, recommendation := range plan.Recommendations {
+				if _, err := fmt.Fprintf(
+					writer,
+					"%s\t%s\t%s\t%d\t%d\t%s\t%s\n",
+					recommendation.SourceFormat,
+					recommendation.TargetFormat,
+					recommendation.Safety,
+					recommendation.Files,
+					recommendation.Bytes,
+					humanBytes(recommendation.Bytes),
+					recommendation.Profile,
+				); err != nil {
+					return err
+				}
+			}
+			if err := writer.Flush(); err != nil {
+				return err
+			}
+			for _, recommendation := range plan.Recommendations {
+				if _, err := fmt.Fprintf(cmd.OutOrStdout(), "\n%s -> %s: %s\n", recommendation.SourceFormat, recommendation.TargetFormat, recommendation.Rationale); err != nil {
+					return err
+				}
+			}
+			return nil
 		},
 	}
 	addModernizeFlags(command, &request)
@@ -71,5 +112,6 @@ func newModernizeRunCmd(service app.ModernizationService) *cobra.Command {
 
 func addModernizeFlags(command *cobra.Command, request *app.ModernizeRequest) {
 	command.Flags().StringVar(&request.TargetDir, "target", "", "directory for converted files")
-	command.Flags().StringVar(&request.TargetFormat, "target-format", "", "target format or conversion profile")
+	command.Flags().StringVar(&request.TargetFormat, "target-format", "", "override the recommended target format")
+	command.Flags().BoolVar(&request.FollowSymlinks, "follow-symlinks", false, "follow symbolic links")
 }

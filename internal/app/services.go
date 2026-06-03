@@ -136,17 +136,30 @@ type InspectionService interface {
 }
 
 type ModernizeRequest struct {
-	Paths         []string
-	TargetDir     string
-	TargetFormat  string
-	DryRun        bool
-	KeepOriginals bool
+	Paths          []string
+	TargetDir      string
+	TargetFormat   string
+	DryRun         bool
+	KeepOriginals  bool
+	FollowSymlinks bool
 }
 
 type ModernizePlan struct {
-	Candidates int64
-	Skipped    int64
-	InputBytes int64
+	Candidates      int64
+	Skipped         int64
+	InputBytes      int64
+	Recommendations []ModernizeRecommendation
+}
+
+type ModernizeRecommendation struct {
+	SourceFormat string
+	MediaType    string
+	TargetFormat string
+	Profile      string
+	Safety       string
+	Rationale    string
+	Files        int64
+	Bytes        int64
 }
 
 type ModernizationService interface {

@@ -13,6 +13,8 @@ werden können.
   Einstellungen.
 - [CLI-Referenz](cli-reference.md) beschreibt die verfügbaren Kommandos und
   Optionen.
+- [Modernisierungsplanung](modernization.md) erklärt Policies, Empfehlungen und
+  Sicherheitsstufen.
 - [Repository- und Archivformat](storage-format.md) dokumentiert das dauerhafte
   Layout sowie die Rolle von `repository.json` und `manifest.json`.
 - [Architektur und Roadmap](architecture.md) hält Komponenten,
@@ -28,7 +30,7 @@ werden können.
 | Archiv prüfen/löschen | Verfügbar | Integritätsprüfung und bestätigte Löschung |
 | Wiederherstellung | Verfügbar | Dateien, Verzeichnisse, Metadaten und Symlinks |
 | S3-Backend | Geplant | Konfiguration ist modelliert, Zugriff fehlt noch |
-| Modernisierung | Geplant | CLI und Service-Schnittstellen sind vorbereitet |
+| Modernisierung | Teilweise | Read-only Planung verfügbar, Konverter noch geplant |
 
 ## Wichtige Eigenschaften des aktuellen Formats
 

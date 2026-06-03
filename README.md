@@ -13,6 +13,7 @@ nicht implementiert.
 - [Getting Started](docs/getting-started.md)
 - [Konfiguration](docs/configuration.md)
 - [CLI-Referenz](docs/cli-reference.md)
+- [Modernisierungsplanung](docs/modernization.md)
 - [Repository- und Archivformat](docs/storage-format.md)
 - [Architektur und Roadmap](docs/architecture.md)
 
@@ -26,7 +27,6 @@ go run . repository add local-main --path ./archives --init
 go run . repository list
 go run . repository default local-main
 go run . repository show local-main
-go run . repository init local-main
 go run . repository check local-main
 go run . archive create ./photos ./documents --name first-backup
 go run . archive list
@@ -37,6 +37,7 @@ go run . restore <archive-id> --target ./restored
 go run . inspect stats ./photos
 go run . inspect stats ./photos --checksums
 go run . inspect formats ./photos
+go run . modernize plan ./photos ./documents
 ```
 
 Eine Beispielkonfiguration liegt in `.goarchive.example.yaml`. Die Anwendung
@@ -73,13 +74,13 @@ goarchive
 
 `repository add/remove/default/init/check/list/show/delete`,
 `archive create/list/verify/delete`, `restore`, `config`, `version` sowie
-`inspect stats/formats` funktionieren bereits. `repository add` pflegt die
-YAML-Konfiguration und kann mit `--init` eine neue lokale Destination direkt
-initialisieren. `repository default` beziehungsweise das Alias `repository use`
-speichert die Standardauswahl. `repository remove` entfernt nur die
-Konfiguration, während `repository delete` nach expliziter Bestätigung die
-physischen lokalen Daten löscht. `repository init` initialisiert eine bereits
-konfigurierte lokale Destination mit einer versionierten
+`inspect stats/formats` und `modernize plan` funktionieren bereits.
+`repository add` pflegt die YAML-Konfiguration und kann mit `--init` eine neue
+lokale Destination direkt initialisieren. `repository default` beziehungsweise
+das Alias `repository use` speichert die Standardauswahl. `repository remove`
+entfernt nur die Konfiguration, während `repository delete` nach expliziter
+Bestätigung die physischen lokalen Daten löscht. `repository init`
+initialisiert eine bereits konfigurierte lokale Destination mit einer versionierten
 `repository.json`. `repository check` validiert Identität, Metadaten und das
 lokale Object-Layout. Relative Repository-Pfade werden relativ zur Config-Datei
 aufgelöst.
@@ -113,9 +114,10 @@ nach Endung und erkennt grundlegende Formate anhand ihres Inhalts. Mit
 ausgewiesen. Überlappende Eingabepfade werden nur einmal gezählt; Symlinks werden
 nur mit `--follow-symlinks` verfolgt.
 
-Modernisierung ist bis zu testbaren Service-Interfaces verdrahtet und gibt
-momentan eine eindeutige `not implemented`-Meldung zurück. S3 und externe
-Konverter sind noch nicht eingebunden.
+`modernize plan` erkennt Legacy-Kandidaten anhand ihres Inhalts und liefert
+konservative Zielprofile mit der Einstufung `lossless-content` oder `review`.
+Die Planung verändert keine Dateien. `modernize run`, S3 und externe Konverter
+sind noch nicht implementiert.
 
 Details zum Einstieg und zur Bedienung stehen in der
 [Dokumentation](docs/README.md). Das Repository-Layout, Manifest-Schema,

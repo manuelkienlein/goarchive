@@ -8,6 +8,7 @@ import (
 	archiveservice "GoArchive/internal/archive"
 	appconfig "GoArchive/internal/config"
 	"GoArchive/internal/inspection"
+	"GoArchive/internal/modernize"
 	localrepo "GoArchive/internal/repository/local"
 
 	"github.com/spf13/cobra"
@@ -24,13 +25,14 @@ func NewRootCmd(out, errOut io.Writer) *cobra.Command {
 	return NewRootCmdWithServices(out, errOut, app.Services{
 		Archives:     archiveservice.NewService(),
 		Inspector:    inspection.New(),
+		Modernizer:   modernize.New(),
 		Repositories: localrepo.NewService(),
 	})
 }
 
 // NewRootCmdWithServices wires use-case implementations into the CLI. The
-// default executable currently provides the local inspection service; archive
-// and modernization services are added as their implementations become ready.
+// default executable provides local repositories, archives, inspection, and
+// read-only modernization planning through explicit service boundaries.
 func NewRootCmdWithServices(out, errOut io.Writer, services app.Services) *cobra.Command {
 	var (
 		configFile string
