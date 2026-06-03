@@ -1,0 +1,140 @@
+# CLI-Referenz
+
+Die allgemeine Form eines Aufrufs lautet:
+
+```text
+goarchive [globale Optionen] <kommando> [optionen] [argumente]
+```
+
+Alle Detail-Hilfen sind auch direkt über `goarchive <kommando> --help`
+verfügbar. Fehler werden auf Standardfehler ausgegeben und führen zu einem
+Exit-Code ungleich null.
+
+## Globale Optionen
+
+| Option | Bedeutung |
+| --- | --- |
+| `--config <datei>` | Bestimmte YAML-Konfiguration laden |
+| `--log-level <level>` | Log-Stufe überschreiben |
+| `--working-dir <pfad>` | Arbeitsverzeichnis überschreiben |
+| `--repository <name>` | Repository für den Aufruf auswählen |
+
+## Repository-Verwaltung
+
+### `repository list`
+
+Listet alle konfigurierten Repositories einschließlich Backend, Ziel und
+Kennzeichnung des Standard-Repositories. Das Alias `repo list` ist ebenfalls
+gültig.
+
+### `repository show <name>`
+
+Zeigt die aufgelöste Konfiguration eines Repositories.
+
+### `repository init [name]`
+
+Initialisiert ein konfiguriertes lokales Repository. Ohne Namen wird das
+Standard-Repository verwendet. Das Ziel muss fehlen oder ein leeres,
+reguläres Verzeichnis sein; Symlinks als Repository-Wurzel werden abgelehnt.
+
+### `repository check [name]`
+
+Validiert `repository.json`, die konfigurierte Repository-Identität und das
+lokale Objekt-Layout. Die Ausgabe enthält außerdem Objektanzahl und
+Gesamtgröße.
+
+## Analyse
+
+### `inspect stats <path>...`
+
+Zählt Dateien, Verzeichnisse, Symlinks und andere Einträge und gruppiert Dateien
+nach Endung und Größe.
+
+| Option | Bedeutung |
+| --- | --- |
+| `--checksums` | SHA-256 berechnen und mögliche Duplikate ausweisen |
+| `--follow-symlinks` | Symlinks bei der Traversierung verfolgen |
+
+Überlappende Eingabepfade werden nur einmal gezählt.
+
+### `inspect formats <path>...`
+
+Erkennt grundlegende Dateiformate anhand ihres Inhalts und gruppiert Ergebnis,
+Medientyp, Anzahl und Größe. Bei ZIP-Containern werden unter anderem Office
+Open XML, OpenDocument, EPUB, JAR und APK unterschieden.
+
+| Option | Bedeutung |
+| --- | --- |
+| `--follow-symlinks` | Symlinks bei der Traversierung verfolgen |
+
+## Archive
+
+### `archive create <path>...`
+
+Inventarisiert die Quellen, erstellt ZIP-Parts und veröffentlicht danach ein
+`manifest.json`. Das Repository muss zuvor initialisiert worden sein.
+
+| Option | Bedeutung |
+| --- | --- |
+| `--name <text>` | Lesbarer Name des Archivs |
+
+Mehrere Quellen werden im Archiv unter eindeutigen Präfixen abgelegt.
+Symlinks werden erfasst, aber nicht verfolgt. Leere Verzeichnisse bleiben im
+Manifest erhalten.
+
+### `archive list`
+
+Listet die vollständigen Archive des ausgewählten Repositories, absteigend nach
+Erstellungszeit. Ein Archiv ohne gültiges Manifest gilt als unvollständig und
+wird nicht gelistet.
+
+### `archive verify <archive-id>`
+
+Prüft standardmäßig Manifest, Layout, Artifact-Prüfsummen, ZIP-Struktur, CRC
+und die SHA-256-Prüfsummen jeder Datei.
+
+| Option | Bedeutung |
+| --- | --- |
+| `--artifacts-only` | Nur Manifest und gespeicherte ZIP-Parts prüfen |
+
+## Wiederherstellung
+
+### `restore <archive-id>`
+
+Stellt ein Archiv in ein lokales Zielverzeichnis wieder her. Reguläre Dateien
+werden atomar geschrieben; Verzeichnisse und Metadaten werden angewendet,
+Symlinks zuletzt erstellt. Unsichere Pfade und Symlink-Komponenten im Ziel
+werden abgelehnt.
+
+| Option | Standard | Bedeutung |
+| --- | --- | --- |
+| `--target <pfad>` | `.` | Restore-Ziel |
+| `--verify=<bool>` | `true` | Vollständige Vorprüfung aktivieren |
+| `--overwrite` | `false` | Vorhandene Dateien und Symlinks ersetzen |
+
+Auch mit `--verify=false` wird jede restaurierte reguläre Datei gegen ihre
+Manifest-Prüfsumme geprüft.
+
+## Sonstige Kommandos
+
+### `config`
+
+Zeigt geladene Datei, globale Werte und die konfigurierten Repositories. Das
+ist besonders hilfreich, um Flag- und Umgebungsvariablen-Overrides zu prüfen.
+
+### `version`
+
+Gibt Version und Commit des Builds aus. Die Werte können beim Bauen per
+Linker-Flags gesetzt werden:
+
+```bash
+go build \
+  -ldflags "-X GoArchive/cmd.Version=1.0.0 -X GoArchive/cmd.Commit=abc1234" \
+  -o bin/goarchive .
+```
+
+## Vorbereitete Kommandos
+
+`modernize plan <path>...` und `modernize run <path>...` sind bereits in den
+Command-Baum eingebunden, liefern derzeit aber `not implemented`. Gleiches
+gilt für operative Kommandos gegen ein Repository mit `backend: s3`.

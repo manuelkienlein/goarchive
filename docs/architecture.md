@@ -92,7 +92,7 @@ vorzuziehen: Ein Restore einzelner Dateien muss dann nicht das gesamte Archiv
 herunterladen. Eine einzelne Datei, die größer als das Limit ist, erhält einen
 eigenen Part.
 
-## Geplantes Repository-Layout
+## Repository-Layout
 
 Lokale und S3-Repositories benutzen dieselben relativen Object Keys:
 
@@ -108,8 +108,8 @@ archives/
                 └── part-0002.zip
 ```
 
-`repository.json` identifiziert das Repository. Die Archiv-ID besteht später
-beispielsweise aus UTC-Zeit und einem zufälligen Anteil. Artifacts werden zuerst
+`repository.json` identifiziert das Repository. Die Archiv-ID besteht aus
+UTC-Zeit und einem zufälligen Anteil. Artifacts werden zuerst
 unter ihrer endgültigen Archiv-ID geschrieben; `manifest.json` wird zuletzt
 publiziert. Ein Archiv gilt nur dann als vollständig, wenn sein Manifest
 vorhanden und gültig ist. So entsteht ohne serverseitige Transaktion ein
@@ -174,8 +174,8 @@ Verkürztes Beispiel:
 
 Die Dateiprüfsumme bezieht sich auf den unkomprimierten Originalinhalt. Die
 Artifact-Prüfsumme bezieht sich auf die tatsächlich gespeicherten Bytes. Damit
-kann `verify` später günstig nur Pakete oder vollständig auch alle enthaltenen
-Dateien prüfen.
+kann `verify` wahlweise günstig nur Pakete oder vollständig auch alle
+enthaltenen Dateien prüfen.
 
 Bei Archiven mit Millionen Dateien kann ein einzelnes JSON-Manifest zu groß
 werden. Version 1 bleibt bewusst einfach. Später sind ein kompakter Index oder

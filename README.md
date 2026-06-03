@@ -1,9 +1,20 @@
 # GoArchive
 
-GoArchive wird eine CLI zum Analysieren, Bündeln, Archivieren, Prüfen und
-Wiederherstellen von Dateien. Das Projekt besitzt derzeit das Architektur- und
-CLI-Grundgerüst mit [Cobra](https://github.com/spf13/cobra) und
-[Viper](https://github.com/spf13/viper).
+GoArchive ist eine CLI zum Analysieren, Bündeln, Archivieren, Prüfen und
+Wiederherstellen von Dateien. Die Kommandozeile basiert auf
+[Cobra](https://github.com/spf13/cobra), die Konfiguration auf
+[Viper](https://github.com/spf13/viper). Lokale Repositories und ZIP-Archive
+sind bereits nutzbar; S3 und Dateikonvertierung sind vorbereitet, aber noch
+nicht implementiert.
+
+## Dokumentation
+
+- [Dokumentationsübersicht](docs/README.md)
+- [Getting Started](docs/getting-started.md)
+- [Konfiguration](docs/configuration.md)
+- [CLI-Referenz](docs/cli-reference.md)
+- [Repository- und Archivformat](docs/storage-format.md)
+- [Architektur und Roadmap](docs/architecture.md)
 
 ## Starten
 
@@ -26,9 +37,9 @@ go run . inspect formats ./photos
 ```
 
 Eine Beispielkonfiguration liegt in `.goarchive.example.yaml`. Die Anwendung
-sucht automatisch nach `.goarchive.yaml` im aktuellen Verzeichnis und unter
-`$XDG_CONFIG_HOME/goarchive`. Alternativ kann eine Datei explizit angegeben
-werden:
+sucht automatisch nach `.goarchive.yaml` im aktuellen Verzeichnis und im
+betriebssystemspezifischen Benutzer-Konfigurationsverzeichnis unter
+`goarchive/`. Alternativ kann eine Datei explizit angegeben werden:
 
 ```bash
 go run . config --config ./config.yaml
@@ -94,8 +105,10 @@ Modernisierung ist bis zu testbaren Service-Interfaces verdrahtet und gibt
 momentan eine eindeutige `not implemented`-Meldung zurück. S3 und externe
 Konverter sind noch nicht eingebunden.
 
-Das geplante Repository-Layout, Manifest-Schema, Sicherheitsentscheidungen und
-die Roadmap stehen in [`docs/architecture.md`](docs/architecture.md).
+Details zum Einstieg und zur Bedienung stehen in der
+[Dokumentation](docs/README.md). Das Repository-Layout, Manifest-Schema,
+Sicherheitsentscheidungen und die Roadmap beschreibt die
+[Architekturdokumentation](docs/architecture.md).
 
 ## Bauen und testen
 
