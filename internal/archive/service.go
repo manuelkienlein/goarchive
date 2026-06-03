@@ -18,6 +18,7 @@ import (
 
 	"GoArchive/internal/app"
 	"GoArchive/internal/manifest"
+	"GoArchive/internal/progress"
 	"GoArchive/internal/repository"
 	localrepo "GoArchive/internal/repository/local"
 	s3repo "GoArchive/internal/repository/s3"
@@ -30,7 +31,7 @@ var archiveIDPattern = regexp.MustCompile(`^[0-9]{8}T[0-9]{6}Z-[0-9a-f]{12}$`)
 type Service struct {
 	now           func() time.Time
 	afterArtifact func(int) error
-	openStore     func(context.Context, app.ArchiveRepository) (repository.Store, error)
+	openStore     func(context.Context, app.ArchiveRepository, progress.Reporter) (repository.Store, error)
 }
 
 func NewService() *Service {
@@ -48,7 +49,7 @@ func (s *Service) Create(ctx context.Context, request app.CreateArchiveRequest) 
 		return manifest.Manifest{}, fmt.Errorf("archive format %q: %w", request.Repository.Format, app.ErrNotImplemented)
 	}
 
-	store, err := s.repositoryStore(ctx, request.Repository)
+	store, err := s.repositoryStore(ctx, request.Repository, request.Progress)
 	if err != nil {
 		return manifest.Manifest{}, err
 	}
@@ -60,7 +61,7 @@ func (s *Service) Create(ctx context.Context, request app.CreateArchiveRequest) 
 		return manifest.Manifest{}, fmt.Errorf("parse part_size: %w", err)
 	}
 
-	inventory, err := inventorySources(ctx, request.Paths, localStoreRoot(store))
+	inventory, err := inventorySources(ctx, request.Paths, localStoreRoot(store), request.Progress)
 	if err != nil {
 		return manifest.Manifest{}, err
 	}
@@ -88,7 +89,7 @@ func (s *Service) Create(ctx context.Context, request app.CreateArchiveRequest) 
 	archivePrefix := path.Join("archives", createdAt.Format("2006"), createdAt.Format("01"), archiveID)
 	parts := groupFiles(inventory.files, partSize)
 	for index, files := range parts {
-		artifact, err := writePart(ctx, store, archivePrefix, index+1, files, &result, request.Repository)
+		artifact, err := writePart(ctx, store, archivePrefix, index+1, files, &result, request.Repository, request.Progress)
 		if err != nil {
 			return manifest.Manifest{}, err
 		}
@@ -112,7 +113,7 @@ func (s *Service) List(ctx context.Context, target app.ArchiveRepository) ([]man
 	if err := validateArchiveRepository(target); err != nil {
 		return nil, err
 	}
-	store, err := s.repositoryStore(ctx, target)
+	store, err := s.repositoryStore(ctx, target, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -143,7 +144,7 @@ func (s *Service) List(ctx context.Context, target app.ArchiveRepository) ([]man
 }
 
 func (s *Service) Delete(ctx context.Context, request app.DeleteArchiveRequest) (app.DeleteArchiveResult, error) {
-	value, archivePrefix, store, err := s.loadArchive(ctx, request.Repository, request.ArchiveID)
+	value, archivePrefix, store, err := s.loadArchive(ctx, request.Repository, request.ArchiveID, request.Progress)
 	if err != nil {
 		return app.DeleteArchiveResult{}, err
 	}
@@ -155,6 +156,7 @@ func (s *Service) Delete(ctx context.Context, request app.DeleteArchiveRequest) 
 	for _, artifact := range value.Artifacts {
 		result.ArtifactBytes += artifact.Size
 	}
+	tracker := progress.NewTracker(request.Progress, progress.PhaseDelete, request.ArchiveID, int64(len(value.Artifacts)+1))
 
 	// Removing the manifest first unpublishes the archive before its data parts
 	// disappear. A failed cleanup can leave orphaned parts, but never a listed
@@ -162,11 +164,14 @@ func (s *Service) Delete(ctx context.Context, request app.DeleteArchiveRequest) 
 	if err := store.Delete(ctx, path.Join(archivePrefix, "manifest.json")); err != nil {
 		return app.DeleteArchiveResult{}, fmt.Errorf("delete archive manifest: %w", err)
 	}
+	tracker.Add(1)
 	for _, artifact := range value.Artifacts {
 		if err := store.Delete(ctx, path.Join(archivePrefix, artifact.Key)); err != nil {
 			return app.DeleteArchiveResult{}, fmt.Errorf("archive %q was unpublished but deleting artifact %q failed: %w", request.ArchiveID, artifact.Key, err)
 		}
+		tracker.Add(1)
 	}
+	tracker.Done()
 	return result, nil
 }
 
@@ -239,6 +244,7 @@ func (s *Service) loadArchive(
 	ctx context.Context,
 	target app.ArchiveRepository,
 	archiveID string,
+	reporter progress.Reporter,
 ) (manifest.Manifest, string, repository.Store, error) {
 	if err := validateArchiveRepository(target); err != nil {
 		return manifest.Manifest{}, "", nil, err
@@ -246,7 +252,7 @@ func (s *Service) loadArchive(
 	if !archiveIDPattern.MatchString(archiveID) {
 		return manifest.Manifest{}, "", nil, fmt.Errorf("invalid archive id %q", archiveID)
 	}
-	store, err := s.repositoryStore(ctx, target)
+	store, err := s.repositoryStore(ctx, target, reporter)
 	if err != nil {
 		return manifest.Manifest{}, "", nil, err
 	}
@@ -267,14 +273,14 @@ func (s *Service) loadArchive(
 	return value, prefix, store, nil
 }
 
-func (s *Service) repositoryStore(ctx context.Context, target app.ArchiveRepository) (repository.Store, error) {
+func (s *Service) repositoryStore(ctx context.Context, target app.ArchiveRepository, reporter progress.Reporter) (repository.Store, error) {
 	if s.openStore == nil {
 		return nil, errors.New("repository store factory is not configured")
 	}
-	return s.openStore(ctx, target)
+	return s.openStore(ctx, target, reporter)
 }
 
-func openRepositoryStore(ctx context.Context, target app.ArchiveRepository) (repository.Store, error) {
+func openRepositoryStore(ctx context.Context, target app.ArchiveRepository, reporter progress.Reporter) (repository.Store, error) {
 	switch target.Backend {
 	case "local":
 		return localrepo.NewStore(target.Location)
@@ -286,6 +292,7 @@ func openRepositoryStore(ctx context.Context, target app.ArchiveRepository) (rep
 			Endpoint:   target.S3.Endpoint,
 			PathStyle:  target.S3.PathStyle,
 			WorkingDir: target.WorkingDir,
+			Progress:   reporter,
 		})
 	default:
 		return nil, fmt.Errorf("unsupported repository backend %q", target.Backend)

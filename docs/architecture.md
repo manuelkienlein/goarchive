@@ -229,6 +229,37 @@ absichtlich neu erzeugt; Resume wirkt daher auf Wiederholungen desselben
 Objekt-Uploads, nicht auf eine globale Wiederaufnahme eines gesamten
 CLI-Archivlaufs.
 
+## Terminal-UX und Fortschritt
+
+Die interaktive Bedienung ist eine optionale Schicht im Paket `cmd`. Cobra
+bleibt für Befehle und Flags zuständig; Huh bildet den Repository-Wizard ab,
+Bubble Tea steuert laufende Terminalansichten und Bubbles/Lip Gloss liefern
+Fortschrittskomponenten und Darstellung. Ohne TTY oder mit `--no-input` und
+`--no-progress` verhalten sich die Befehle weiterhin wie eine klassische,
+schlanke CLI.
+
+Die Archiv-Workflows verwenden dieselbe optionale Schicht: `archive create`
+wählt Repository und Quellen, während `archive verify`, `archive delete` und
+`restore` vollständige Archive aus dem ausgewählten Repository anbieten.
+Explizite Argumente und `--repository` haben weiterhin Vorrang. Destruktive
+Bestätigungen starten mit einer sicheren negativen Auswahl; `--yes` bleibt der
+explizite Bypass für Automatisierung.
+
+Services und Storage-Adapter importieren keine Terminalbibliotheken. Sie
+melden ausschließlich backend-neutrale Fortschrittsereignisse aus
+`internal/progress`. Die CLI rendert daraus Phasen für Verbindung und Listing,
+Traversierung, Formaterkennung, Hashing, Konvertierung, Veröffentlichung,
+Inventarisierung, Packaging, Spooling, Upload, Download, Verify, Restore und
+Löschung. So können
+dieselben Services in Tests oder später in einer anderen Oberfläche mit einem
+No-op- oder eigenen Reporter verwendet werden. Der Renderer schreibt auf
+Standardfehler, während fachliche Resultate auf Standardausgabe bleiben.
+
+Ein Abbruch mit `Ctrl+C` beendet die Bubble-Tea-Ansicht und cancelt den an die
+Services gereichten Context. Kopier-, Scan-, Upload- und Restore-Schleifen
+prüfen diesen Context, sodass temporäre Dateien über die bestehenden Cleanup-
+Pfade entfernt werden.
+
 ## Restore und Sicherheit
 
 - Zielpfade werden erneut normalisiert und gegen Path Traversal geprüft.
@@ -264,6 +295,12 @@ werden unter anderem verbreitete Bild-, Audio-, Video-, Kompressions- und
 Archivsignaturen sowie ZIP-basierte Container wie DOCX, XLSX, PPTX, ODF, EPUB,
 JAR und APK. Unbekannte Inhalte bleiben ausdrücklich `unknown`.
 
+Der gemeinsame Scanner meldet besuchte Einträge während seines einzigen
+Durchlaufs. Formaterkennung und optionales Hashing besitzen eigene Tracker;
+unbekannte Gesamtmengen werden als Spinner mit laufenden Zählern oder Bytes
+dargestellt. Damit erzeugt die Fortschrittsanzeige keinen zusätzlichen
+Dateisystem-Pass.
+
 `modernize plan` verwendet darauf aufbauend eine konservative Policy-Registry.
 Sie empfiehlt sichere inhaltserhaltende Migrationen wie BMP nach PNG und WAV
 nach FLAC getrennt von Fällen, die wegen Metadaten, Layout, Codecs oder
@@ -276,6 +313,11 @@ erneut dekodiert und das vollständige RGBA-Raster mit der Quelle verglichen.
 Ausgaben und der abschließend geschriebene Provenance-Bericht werden atomar und
 ohne Überschreiben bestehender Pfade veröffentlicht. Ein fehlgeschlagener Lauf
 räumt die von ihm bereits veröffentlichten Ausgaben wieder auf.
+
+Nach der Modernisierungsinventur sind Kandidaten und Eingabegrößen bekannt.
+Die Konvertierung kann deshalb eine echte bytebasierte Progressbar mit
+aktuellem Quellpfad liefern; das abschließende Provenance-Publishing bleibt als
+separate Statusphase sichtbar.
 
 Der Scanner behandelt überlappende Eingabepfade nur einmal. Symlinks werden
 gezählt, standardmäßig aber nicht verfolgt. `--follow-symlinks` aktiviert das

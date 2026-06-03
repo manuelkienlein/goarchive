@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"errors"
 	"fmt"
 
 	"GoArchive/internal/app"
@@ -9,7 +10,7 @@ import (
 	"github.com/spf13/cobra"
 )
 
-func newRestoreCmd(service app.ArchiveService, current func() appconfig.Config) *cobra.Command {
+func newRestoreCmd(service app.ArchiveService, current func() appconfig.Config, ui *uiOptions) *cobra.Command {
 	var (
 		targetDir string
 		verify    bool
@@ -17,28 +18,48 @@ func newRestoreCmd(service app.ArchiveService, current func() appconfig.Config) 
 	)
 
 	command := &cobra.Command{
-		Use:   "restore <archive-id>",
+		Use:   "restore [archive-id]",
 		Short: "Restore an archive into a local directory",
-		Args:  cobra.ExactArgs(1),
+		Args:  cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			repository, err := archiveRepository(current())
-			if err != nil {
-				return err
-			}
 			if service == nil {
 				return pendingFeature("restore")
 			}
+			cfg := current()
+			var repository app.ArchiveRepository
+			archiveID := ""
+			var err error
+			if len(args) == 0 {
+				if !ui.canPrompt(cmd) {
+					return errors.New("archive id is required in non-interactive mode")
+				}
+				repository, archiveID, err = chooseArchive(cmd, service, cfg, ui, "Archive to restore")
+				if err == nil {
+					err = runRestoreOptionsWizard(cmd, ui, repository.Name, archiveID, &targetDir, &verify, &overwrite)
+				}
+			} else {
+				archiveID = args[0]
+				repository, err = archiveRepository(cfg)
+			}
+			if err != nil {
+				return err
+			}
 
-			if err := service.Restore(cmd.Context(), app.RestoreArchiveRequest{
+			progressRun := startProgress(cmd, ui)
+			defer progressRun.Stop()
+			err = service.Restore(progressRun.Context(), app.RestoreArchiveRequest{
 				Repository: repository,
-				ArchiveID:  args[0],
+				ArchiveID:  archiveID,
 				TargetDir:  targetDir,
 				Verify:     verify,
 				Overwrite:  overwrite,
-			}); err != nil {
+				Progress:   progressRun.Reporter(),
+			})
+			progressRun.Stop()
+			if err != nil {
 				return fmt.Errorf("restore archive: %w", err)
 			}
-			_, err = fmt.Fprintf(cmd.OutOrStdout(), "Restored archive %s to %s.\n", args[0], targetDir)
+			_, err = fmt.Fprintf(cmd.OutOrStdout(), "Restored archive %s to %s.\n", archiveID, targetDir)
 			return err
 		},
 	}

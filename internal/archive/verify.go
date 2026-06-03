@@ -15,11 +15,12 @@ import (
 
 	"GoArchive/internal/app"
 	"GoArchive/internal/manifest"
+	"GoArchive/internal/progress"
 	"GoArchive/internal/repository"
 )
 
 func (s *Service) Verify(ctx context.Context, request app.VerifyArchiveRequest) (app.VerifyArchiveResult, error) {
-	value, archivePrefix, store, err := s.loadArchive(ctx, request.Repository, request.ArchiveID)
+	value, archivePrefix, store, err := s.loadArchive(ctx, request.Repository, request.ArchiveID, request.Progress)
 	if err != nil {
 		return app.VerifyArchiveResult{}, err
 	}
@@ -28,17 +29,17 @@ func (s *Service) Verify(ctx context.Context, request app.VerifyArchiveRequest) 
 	}
 
 	result := app.VerifyArchiveResult{}
-	if err := processArchiveFiles(ctx, store, request.Repository.WorkingDir, archivePrefix, value, request.ArtifactsOnly, func(entry manifest.Entry, zipped *zip.File) error {
+	if err := processArchiveFiles(ctx, store, request.Repository.WorkingDir, archivePrefix, value, request.ArtifactsOnly, request.Progress, progress.PhaseVerify, func(entry manifest.Entry, zipped *zip.File, tracker *progress.Tracker) error {
 		result.Files++
 		result.FileBytes += entry.Size
-		return verifyZIPEntry(ctx, entry, zipped)
+		return verifyZIPEntry(ctx, entry, zipped, tracker)
 	}, &result); err != nil {
 		return app.VerifyArchiveResult{}, err
 	}
 	return result, nil
 }
 
-type zipEntryProcessor func(manifest.Entry, *zip.File) error
+type zipEntryProcessor func(manifest.Entry, *zip.File, *progress.Tracker) error
 
 func processArchiveFiles(
 	ctx context.Context,
@@ -47,9 +48,23 @@ func processArchiveFiles(
 	archivePrefix string,
 	value manifest.Manifest,
 	artifactsOnly bool,
+	reporter progress.Reporter,
+	phase progress.Phase,
 	process zipEntryProcessor,
 	result *app.VerifyArchiveResult,
 ) error {
+	var total int64
+	for _, artifact := range value.Artifacts {
+		total += artifact.Size
+	}
+	if !artifactsOnly {
+		for _, entry := range value.Entries {
+			if entry.Type == manifest.EntryTypeFile {
+				total += entry.Size
+			}
+		}
+	}
+	tracker := progress.NewTracker(reporter, phase, value.ArchiveID, total)
 	files := make(map[string]manifest.Entry)
 	filesByArtifact := make(map[string]map[string]manifest.Entry)
 	for _, entry := range value.Entries {
@@ -82,7 +97,7 @@ func processArchiveFiles(
 			file.Close()
 			return fmt.Errorf("artifact %q has size %d, expected %d", artifact.Key, info.Size, artifact.Size)
 		}
-		checksum, err := checksumReader(ctx, file)
+		checksum, err := checksumReader(ctx, progress.Reader{Source: file, Tracker: tracker})
 		if err != nil {
 			file.Close()
 			return fmt.Errorf("checksum artifact %q: %w", artifact.Key, err)
@@ -122,7 +137,7 @@ func processArchiveFiles(
 				return fmt.Errorf("ZIP entry %q has size %d, expected %d", zipped.Name, zipped.UncompressedSize64, entry.Size)
 			}
 			seen[entry.Path] = struct{}{}
-			if err := process(entry, zipped); err != nil {
+			if err := process(entry, zipped, tracker); err != nil {
 				file.Close()
 				return err
 			}
@@ -139,6 +154,7 @@ func processArchiveFiles(
 			}
 		}
 	}
+	tracker.Done()
 	return nil
 }
 
@@ -215,12 +231,12 @@ func checksumReader(ctx context.Context, reader io.Reader) (string, error) {
 	return hex.EncodeToString(hash.Sum(nil)), nil
 }
 
-func verifyZIPEntry(ctx context.Context, entry manifest.Entry, zipped *zip.File) error {
+func verifyZIPEntry(ctx context.Context, entry manifest.Entry, zipped *zip.File, tracker *progress.Tracker) error {
 	reader, err := zipped.Open()
 	if err != nil {
 		return fmt.Errorf("open ZIP entry %q: %w", zipped.Name, err)
 	}
-	checksum, readErr := checksumReader(ctx, reader)
+	checksum, readErr := checksumReader(ctx, progress.Reader{Source: reader, Tracker: tracker})
 	closeErr := reader.Close()
 	if readErr != nil {
 		return fmt.Errorf("read ZIP entry %q: %w", zipped.Name, readErr)

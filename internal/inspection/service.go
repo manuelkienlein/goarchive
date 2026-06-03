@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"GoArchive/internal/app"
+	"GoArchive/internal/progress"
 )
 
 type Service struct{}
@@ -23,6 +24,10 @@ func New() *Service {
 func (*Service) Statistics(ctx context.Context, request app.InspectRequest) (app.Statistics, error) {
 	stats := app.Statistics{ByExtension: make(map[string]app.FileGroup)}
 	checksums := make(map[string]struct{})
+	var hashTracker *progress.Tracker
+	if request.Checksums {
+		hashTracker = progress.NewTracker(request.Progress, progress.PhaseHash, "source files", 0)
+	}
 
 	visitor := func(filePath string, info os.FileInfo) error {
 		stats.Files++
@@ -38,7 +43,8 @@ func (*Service) Statistics(ctx context.Context, request app.InspectRequest) (app
 			return nil
 		}
 
-		checksum, err := checksumFile(ctx, filePath)
+		hashTracker.SetDetail(filePath)
+		checksum, err := checksumFile(ctx, filePath, hashTracker)
 		if err != nil {
 			return err
 		}
@@ -52,9 +58,12 @@ func (*Service) Statistics(ctx context.Context, request app.InspectRequest) (app
 		return nil
 	}
 
-	counts, err := scan(ctx, request.Paths, request.FollowSymlinks, visitor)
+	counts, err := scan(ctx, request.Paths, request.FollowSymlinks, request.Progress, visitor)
 	if err != nil {
 		return app.Statistics{}, err
+	}
+	if hashTracker != nil {
+		hashTracker.Done()
 	}
 	stats.Directories = counts.directories
 	stats.Symlinks = counts.symlinks
@@ -64,7 +73,9 @@ func (*Service) Statistics(ctx context.Context, request app.InspectRequest) (app
 
 func (*Service) Formats(ctx context.Context, request app.InspectRequest) ([]app.FormatGroup, error) {
 	groups := make(map[formatKey]app.FormatGroup)
+	detectTracker := progress.NewTracker(request.Progress, progress.PhaseDetect, "file formats", 0)
 	visitor := func(filePath string, info os.FileInfo) error {
+		detectTracker.SetDetail(filePath)
 		detected, err := DetectFormat(filePath)
 		if err != nil {
 			return err
@@ -77,12 +88,14 @@ func (*Service) Formats(ctx context.Context, request app.InspectRequest) ([]app.
 		group.Files++
 		group.Bytes += info.Size()
 		groups[key] = group
+		detectTracker.Add(1)
 		return nil
 	}
 
-	if _, err := scan(ctx, request.Paths, request.FollowSymlinks, visitor); err != nil {
+	if _, err := scan(ctx, request.Paths, request.FollowSymlinks, request.Progress, visitor); err != nil {
 		return nil, err
 	}
+	detectTracker.Done()
 
 	result := make([]app.FormatGroup, 0, len(groups))
 	for _, group := range groups {
@@ -103,7 +116,7 @@ func (r contextReader) Read(buffer []byte) (int, error) {
 	return r.reader.Read(buffer)
 }
 
-func checksumFile(ctx context.Context, filePath string) (string, error) {
+func checksumFile(ctx context.Context, filePath string, tracker *progress.Tracker) (string, error) {
 	file, err := os.Open(filePath)
 	if err != nil {
 		return "", fmt.Errorf("open %q for checksum: %w", filePath, err)
@@ -111,7 +124,8 @@ func checksumFile(ctx context.Context, filePath string) (string, error) {
 	defer file.Close()
 
 	hash := sha256.New()
-	if _, err := io.Copy(hash, contextReader{ctx: ctx, reader: file}); err != nil {
+	reader := progress.Reader{Source: contextReader{ctx: ctx, reader: file}, Tracker: tracker}
+	if _, err := io.Copy(hash, reader); err != nil {
 		return "", fmt.Errorf("checksum %q: %w", filePath, err)
 	}
 	return hex.EncodeToString(hash.Sum(nil)), nil

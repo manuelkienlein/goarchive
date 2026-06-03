@@ -18,14 +18,40 @@ Exit-Code ungleich null.
 | `--log-level <level>` | Log-Stufe überschreiben |
 | `--working-dir <pfad>` | Arbeitsverzeichnis überschreiben |
 | `--repository <name>` | Repository für den Aufruf auswählen |
+| `--no-input` | Interaktive Rückfragen deaktivieren |
+| `--no-progress` | Interaktive Fortschrittsanzeige deaktivieren |
+| `--accessible` | Zeilenorientierte, Screenreader-freundliche Prompts verwenden |
+| `--color <auto\|always\|never>` | Farbausgabe steuern; Standard ist `auto` |
+
+In einem Terminal zeigt GoArchive länger laufende Phasen wie Traversierung,
+Formaterkennung, Hashing, Konvertierung, Inventarisierung, Packen, S3-Spooling,
+Upload, Download, Prüfung, Restore und Löschung mit Status, Fortschritt,
+Datenrate und – soweit berechenbar – ETA an. Diese Anzeige wird auf
+Standardfehler geschrieben; weiterzuverarbeitende Ergebnisse bleiben auf
+Standardausgabe. Bei Umleitung oder `TERM=dumb` wird die Anzeige automatisch
+deaktiviert. `NO_COLOR` und `--color=never` deaktivieren Farben.
 
 ## Repository-Verwaltung
 
-### `repository add <name>`
+### `repository add [name]`
 
 Fügt der YAML-Konfiguration ein lokales oder ein S3-Repository hinzu. Das erste
 Repository wird automatisch Standard. Mit `--init` wird die Destination im
 selben Aufruf initialisiert.
+
+Ohne Namen startet in einem interaktiven Terminal ein Wizard. Er bietet
+Presets für ein lokales Verzeichnis, Amazon S3, Hetzner Object Storage und
+einen benutzerdefinierten S3-kompatiblen Dienst. Beim Hetzner-Preset werden
+Region und Basis-Endpoint passend zu `fsn1`, `nbg1` oder `hel1` gesetzt. Der
+Wizard fragt keine Zugangsdaten ab: S3-Credentials kommen weiterhin aus
+Umgebungsvariablen, AWS-Profilen oder der übrigen AWS Credential Chain.
+
+```bash
+goarchive repository add
+```
+
+Ohne Terminal oder mit `--no-input` ist der Name verpflichtend. Damit bleibt
+die flag-basierte Form stabil für Skripte und CI.
 
 | Option | Standard | Bedeutung |
 | --- | --- | --- |
@@ -100,11 +126,20 @@ nach Endung und Größe.
 
 Überlappende Eingabepfade werden nur einmal gezählt.
 
+Während der Traversierung zeigt ein interaktives Terminal die Anzahl bereits
+besuchter Einträge. Mit `--checksums` wird zusätzlich die bisher gehashte
+Datenmenge und die aktuell bearbeitete Datei angezeigt. Da der Gesamtumfang
+nicht vorab doppelt gescannt wird, läuft diese Phase als Spinner ohne
+irreführenden Prozentwert.
+
 ### `inspect formats <path>...`
 
 Erkennt grundlegende Dateiformate anhand ihres Inhalts und gruppiert Ergebnis,
 Medientyp, Anzahl und Größe. Bei ZIP-Containern werden unter anderem Office
 Open XML, OpenDocument, EPUB, JAR und APK unterschieden.
+
+Traversierung und Formaterkennung erscheinen im Terminal als getrennte
+Statuszeilen mit laufenden Eintrags- beziehungsweise Dateizählern.
 
 | Option | Bedeutung |
 | --- | --- |
@@ -112,10 +147,14 @@ Open XML, OpenDocument, EPUB, JAR und APK unterschieden.
 
 ## Archive
 
-### `archive create <path>...`
+### `archive create [path]...`
 
 Inventarisiert die Quellen, erstellt ZIP-Parts und veröffentlicht danach ein
 `manifest.json`. Das Repository muss zuvor initialisiert worden sein.
+
+Ohne Quellpfade startet im Terminal ein Wizard für Repository, primäre Datei
+oder Verzeichnis, weitere Quellen, Archivname und abschließende Bestätigung.
+Bei expliziten Pfaden bleibt der direkte Aufruf unverändert.
 
 | Option | Bedeutung |
 | --- | --- |
@@ -132,29 +171,38 @@ Listet die vollständigen Archive des ausgewählten Repositories, absteigend nac
 Erstellungszeit. Ein Archiv ohne gültiges Manifest gilt als unvollständig und
 wird nicht gelistet.
 
-### `archive verify <archive-id>`
+### `archive verify [archive-id]`
 
 Prüft standardmäßig Manifest, Layout, Artifact-Prüfsummen, ZIP-Struktur, CRC
 und die SHA-256-Prüfsummen jeder Datei.
+
+Ohne Archiv-ID kann im Terminal zunächst das Repository und anschließend ein
+vollständiges Archiv ausgewählt werden.
 
 | Option | Bedeutung |
 | --- | --- |
 | `--artifacts-only` | Nur Manifest und gespeicherte ZIP-Parts prüfen |
 
-### `archive delete <archive-id>`
+### `archive delete [archive-id]`
 
-Löscht genau ein Archiv aus dem ausgewählten Repository. `--yes` ist als
-explizite Bestätigung verpflichtend. Das Repository selbst und andere Archive
-bleiben erhalten.
+Löscht genau ein Archiv aus dem ausgewählten Repository. Ohne Archiv-ID kann
+es im Terminal ausgewählt werden; die anschließende Sicherheitsabfrage ist
+standardmäßig mit „Nein“ vorbelegt. `--yes` überspringt diese Rückfrage und ist
+in nicht-interaktiven Aufrufen verpflichtend. Das Repository selbst und andere
+Archive bleiben erhalten.
 
 ## Wiederherstellung
 
-### `restore <archive-id>`
+### `restore [archive-id]`
 
 Stellt ein Archiv in ein lokales Zielverzeichnis wieder her. Reguläre Dateien
 werden atomar geschrieben; Verzeichnisse und Metadaten werden angewendet,
 Symlinks zuletzt erstellt. Unsichere Pfade und Symlink-Komponenten im Ziel
 werden abgelehnt.
+
+Ohne Archiv-ID führt ein Wizard durch Repository- und Archivauswahl,
+Zielverzeichnis, vollständige Vorprüfung, Überschreibverhalten und eine
+abschließende Bestätigung.
 
 | Option | Standard | Bedeutung |
 | --- | --- | --- |
@@ -190,6 +238,12 @@ Führt registrierte, sichere Konverter in einem separaten Ziel aus. Derzeit ist
 BMP→PNG verfügbar. Verzeichnisquellen erhalten im Ziel ein Verzeichnis mit dem
 Namen der Quelle; eine einzelne Datei wird direkt unter dem Ziel abgelegt.
 Nicht unterstützte Formate werden gezählt und übersprungen.
+
+Die Inventur verwendet Spinner mit laufenden Zählern. Sobald alle Kandidaten
+bekannt sind, zeigt der Run eine bytebasierte Progressbar, den aktuellen
+Quellpfad und Teilschritte wie Hashing, Konvertierung, Validierung und
+Veröffentlichung. Das abschließende Veröffentlichen von `modernization.json`
+ist eine eigene Statusphase.
 
 Jede Ausgabe wird zunächst temporär geschrieben, erneut dekodiert und Pixel
 für Pixel mit dem BMP verglichen. Erst danach wird sie atomar ohne

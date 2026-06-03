@@ -16,6 +16,7 @@ import (
 
 	"GoArchive/internal/app"
 	"GoArchive/internal/inspection"
+	"GoArchive/internal/progress"
 )
 
 type runSource struct {
@@ -90,6 +91,11 @@ func (service *Service) Execute(ctx context.Context, request app.ModernizeReques
 	for index := range candidates {
 		candidates[index].targetPath = filepath.Join(targetRoot, filepath.FromSlash(candidates[index].targetRelative))
 	}
+	var conversionBytes int64
+	for _, candidate := range candidates {
+		conversionBytes += candidate.info.Size()
+	}
+	conversionTracker := progress.NewTracker(request.Progress, progress.PhaseConvert, "source files", conversionBytes)
 
 	created := make([]string, 0, len(candidates))
 	complete := false
@@ -116,7 +122,7 @@ func (service *Service) Execute(ctx context.Context, request app.ModernizeReques
 		},
 	}
 	for _, candidate := range candidates {
-		entry, err := convertCandidate(ctx, targetRoot, candidate)
+		entry, err := convertCandidate(ctx, targetRoot, candidate, conversionTracker)
 		if err != nil {
 			return app.ModernizeResult{}, fmt.Errorf("convert %q: %w", candidate.sourcePath, err)
 		}
@@ -125,12 +131,17 @@ func (service *Service) Execute(ctx context.Context, request app.ModernizeReques
 		manifest.Statistics.Converted++
 		manifest.Statistics.InputBytes += entry.Input.Size
 		manifest.Statistics.OutputBytes += entry.Output.Size
+		conversionTracker.Add(candidate.info.Size())
 	}
+	conversionTracker.Done()
 
 	provenancePath := filepath.Join(targetRoot, provenanceFileName)
+	publishTracker := progress.NewTracker(request.Progress, progress.PhasePublish, provenanceFileName, 1)
 	if err := publishProvenance(ctx, provenancePath, manifest); err != nil {
 		return app.ModernizeResult{}, err
 	}
+	publishTracker.Set(1)
+	publishTracker.Done()
 	complete = true
 	result.Converted = manifest.Statistics.Converted
 	result.InputBytes = manifest.Statistics.InputBytes
@@ -144,12 +155,15 @@ func (service *Service) inventoryConversions(ctx context.Context, request app.Mo
 	var skipped int64
 	destinations := make(map[string]string)
 	override := strings.ToLower(strings.TrimSpace(request.TargetFormat))
+	detectTracker := progress.NewTracker(request.Progress, progress.PhaseDetect, "conversion candidates", 0)
 
-	walked, err := inspection.WalkFiles(ctx, request.Paths, request.FollowSymlinks, func(filePath string, info os.FileInfo) error {
+	walked, err := inspection.WalkFilesWithProgress(ctx, request.Paths, request.FollowSymlinks, request.Progress, func(filePath string, info os.FileInfo) error {
+		detectTracker.SetDetail(filePath)
 		detected, err := inspection.DetectFormat(filePath)
 		if err != nil {
 			return err
 		}
+		detectTracker.Add(1)
 		selected, exists := defaultPolicies[detected.Name]
 		if !exists {
 			skipped++
@@ -191,6 +205,7 @@ func (service *Service) inventoryConversions(ctx context.Context, request app.Mo
 	if err != nil {
 		return nil, 0, nil, err
 	}
+	detectTracker.Done()
 	sort.Slice(candidates, func(i, j int) bool { return candidates[i].targetRelative < candidates[j].targetRelative })
 	return candidates, skipped, walked.PhysicalDirectories, nil
 }
@@ -368,7 +383,13 @@ func rejectSymlinkComponents(root, target string) error {
 	return nil
 }
 
-func convertCandidate(ctx context.Context, targetRoot string, candidate conversionCandidate) (provenanceEntry, error) {
+func convertCandidate(
+	ctx context.Context,
+	targetRoot string,
+	candidate conversionCandidate,
+	tracker *progress.Tracker,
+) (provenanceEntry, error) {
+	tracker.SetDetailImmediate("hashing source: " + candidate.sourcePath)
 	inputChecksum, inputSize, err := checksumFile(ctx, candidate.sourcePath)
 	if err != nil {
 		return provenanceEntry{}, err
@@ -396,6 +417,7 @@ func convertCandidate(ctx context.Context, targetRoot string, candidate conversi
 	defer os.Remove(temporaryPath)
 	defer temporary.Close()
 
+	tracker.SetDetailImmediate("converting: " + candidate.sourcePath)
 	if err := candidate.converter.Convert(ctx, candidate.sourcePath, temporary); err != nil {
 		return provenanceEntry{}, err
 	}
@@ -405,10 +427,12 @@ func convertCandidate(ctx context.Context, targetRoot string, candidate conversi
 	if err := temporary.Close(); err != nil {
 		return provenanceEntry{}, fmt.Errorf("close converted output: %w", err)
 	}
+	tracker.SetDetailImmediate("validating: " + candidate.sourcePath)
 	if err := candidate.converter.Validate(ctx, candidate.sourcePath, temporaryPath); err != nil {
 		return provenanceEntry{}, err
 	}
 
+	tracker.SetDetailImmediate("rechecking source: " + candidate.sourcePath)
 	verifiedInputChecksum, verifiedInputSize, err := checksumFile(ctx, candidate.sourcePath)
 	if err != nil {
 		return provenanceEntry{}, err
@@ -416,6 +440,7 @@ func convertCandidate(ctx context.Context, targetRoot string, candidate conversi
 	if inputChecksum != verifiedInputChecksum || inputSize != verifiedInputSize {
 		return provenanceEntry{}, errors.New("source changed while it was being converted")
 	}
+	tracker.SetDetailImmediate("hashing output: " + candidate.targetRelative)
 	outputChecksum, outputSize, err := checksumFile(ctx, temporaryPath)
 	if err != nil {
 		return provenanceEntry{}, err
@@ -426,6 +451,7 @@ func convertCandidate(ctx context.Context, targetRoot string, candidate conversi
 	if err := os.Chtimes(temporaryPath, candidate.info.ModTime(), candidate.info.ModTime()); err != nil {
 		return provenanceEntry{}, fmt.Errorf("set converted file time: %w", err)
 	}
+	tracker.SetDetailImmediate("publishing: " + candidate.targetRelative)
 	if err := os.Link(temporaryPath, candidate.targetPath); err != nil {
 		if errors.Is(err, fs.ErrExist) {
 			return provenanceEntry{}, fmt.Errorf("modernization target %q already exists", candidate.targetPath)

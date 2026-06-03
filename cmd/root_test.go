@@ -289,6 +289,34 @@ repositories:
 	}
 }
 
+func TestArchiveCreateHonorsRepositoryOverride(t *testing.T) {
+	configFile := filepath.Join(t.TempDir(), "config.yaml")
+	contents := []byte(`
+default_repository: primary
+repositories:
+  primary:
+    backend: local
+    local:
+      path: ./primary
+  secondary:
+    backend: local
+    local:
+      path: ./secondary
+`)
+	if err := os.WriteFile(configFile, contents, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	service := &fakeArchiveService{}
+	root := NewRootCmdWithServices(&bytes.Buffer{}, &bytes.Buffer{}, app.Services{Archives: service})
+	root.SetArgs([]string{"archive", "create", "source", "--repository", "secondary", "--config", configFile})
+	if err := root.Execute(); err != nil {
+		t.Fatal(err)
+	}
+	if service.createRequest.Repository.Name != "secondary" || !strings.HasSuffix(service.createRequest.Repository.Location, "secondary") {
+		t.Errorf("repository override = %#v", service.createRequest.Repository)
+	}
+}
+
 func TestArchiveCreateAndListCommandsUseLocalService(t *testing.T) {
 	base := t.TempDir()
 	configFile := filepath.Join(base, "config.yaml")

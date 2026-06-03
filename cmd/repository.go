@@ -11,7 +11,7 @@ import (
 	"github.com/spf13/cobra"
 )
 
-func newRepositoryCmd(service app.RepositoryService, current func() appconfig.Config) *cobra.Command {
+func newRepositoryCmd(service app.RepositoryService, current func() appconfig.Config, ui *uiOptions) *cobra.Command {
 	command := &cobra.Command{
 		Use:     "repository",
 		Aliases: []string{"repo"},
@@ -19,11 +19,11 @@ func newRepositoryCmd(service app.RepositoryService, current func() appconfig.Co
 	}
 
 	command.AddCommand(
-		newRepositoryAddCmd(service, current),
-		newRepositoryCheckCmd(service, current),
+		newRepositoryAddCmd(service, current, ui),
+		newRepositoryCheckCmd(service, current, ui),
 		newRepositoryDefaultCmd(current),
-		newRepositoryDeleteCmd(service, current),
-		newRepositoryInitCmd(service, current),
+		newRepositoryDeleteCmd(service, current, ui),
+		newRepositoryInitCmd(service, current, ui),
 		newRepositoryListCmd(current),
 		newRepositoryRemoveCmd(current),
 		newRepositoryShowCmd(current),
@@ -31,7 +31,7 @@ func newRepositoryCmd(service app.RepositoryService, current func() appconfig.Co
 	return command
 }
 
-func newRepositoryInitCmd(service app.RepositoryService, current func() appconfig.Config) *cobra.Command {
+func newRepositoryInitCmd(service app.RepositoryService, current func() appconfig.Config, ui *uiOptions) *cobra.Command {
 	return &cobra.Command{
 		Use:   "init [name]",
 		Short: "Initialize a configured repository",
@@ -45,7 +45,11 @@ func newRepositoryInitCmd(service app.RepositoryService, current func() appconfi
 				return pendingFeature("repository init")
 			}
 
-			metadata, err := service.Initialize(cmd.Context(), request)
+			progressRun := startProgress(cmd, ui)
+			defer progressRun.Stop()
+			request.Progress = progressRun.Reporter()
+			metadata, err := service.Initialize(progressRun.Context(), request)
+			progressRun.Stop()
 			if err != nil {
 				return fmt.Errorf("initialize repository: %w", err)
 			}
@@ -62,7 +66,7 @@ func newRepositoryInitCmd(service app.RepositoryService, current func() appconfi
 	}
 }
 
-func newRepositoryCheckCmd(service app.RepositoryService, current func() appconfig.Config) *cobra.Command {
+func newRepositoryCheckCmd(service app.RepositoryService, current func() appconfig.Config, ui *uiOptions) *cobra.Command {
 	return &cobra.Command{
 		Use:   "check [name]",
 		Short: "Validate repository metadata and object layout",
@@ -76,7 +80,11 @@ func newRepositoryCheckCmd(service app.RepositoryService, current func() appconf
 				return pendingFeature("repository check")
 			}
 
-			status, err := service.Check(cmd.Context(), request)
+			progressRun := startProgress(cmd, ui)
+			defer progressRun.Stop()
+			request.Progress = progressRun.Reporter()
+			status, err := service.Check(progressRun.Context(), request)
+			progressRun.Stop()
 			if err != nil {
 				return fmt.Errorf("check repository: %w", err)
 			}

@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"errors"
 	"fmt"
 	"sort"
 	"text/tabwriter"
@@ -11,49 +12,70 @@ import (
 	"github.com/spf13/cobra"
 )
 
-func newArchiveCmd(service app.ArchiveService, current func() appconfig.Config) *cobra.Command {
+func newArchiveCmd(service app.ArchiveService, current func() appconfig.Config, ui *uiOptions) *cobra.Command {
 	command := &cobra.Command{
 		Use:   "archive",
 		Short: "Create, list, verify, and delete archives",
 	}
 
 	command.AddCommand(
-		newArchiveCreateCmd(service, current),
-		newArchiveDeleteCmd(service, current),
+		newArchiveCreateCmd(service, current, ui),
+		newArchiveDeleteCmd(service, current, ui),
 		newArchiveListCmd(service, current),
-		newArchiveVerifyCmd(service, current),
+		newArchiveVerifyCmd(service, current, ui),
 	)
 	return command
 }
 
-func newArchiveDeleteCmd(service app.ArchiveService, current func() appconfig.Config) *cobra.Command {
+func newArchiveDeleteCmd(service app.ArchiveService, current func() appconfig.Config, ui *uiOptions) *cobra.Command {
 	var confirmed bool
 	command := &cobra.Command{
-		Use:   "delete <archive-id>",
+		Use:   "delete [archive-id]",
 		Short: "Permanently delete one archive",
-		Args:  cobra.ExactArgs(1),
+		Args:  cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if !confirmed {
-				return fmt.Errorf("refusing to delete archive %q without --yes", args[0])
-			}
-			repository, err := archiveRepository(current())
-			if err != nil {
-				return err
-			}
 			if service == nil {
 				return pendingFeature("archive delete")
 			}
-			deleted, err := service.Delete(cmd.Context(), app.DeleteArchiveRequest{
+			cfg := current()
+			var repository app.ArchiveRepository
+			archiveID := ""
+			var err error
+			if len(args) == 0 {
+				if !ui.canPrompt(cmd) {
+					return errors.New("archive id is required in non-interactive mode")
+				}
+				repository, archiveID, err = chooseArchive(cmd, service, cfg, ui, "Archive to delete")
+			} else {
+				archiveID = args[0]
+				repository, err = archiveRepository(cfg)
+			}
+			if err != nil {
+				return err
+			}
+			if !confirmed {
+				if !ui.canPrompt(cmd) {
+					return fmt.Errorf("refusing to delete archive %q without --yes", archiveID)
+				}
+				if err := confirmArchiveDeletion(cmd, ui, repository.Name, archiveID); err != nil {
+					return err
+				}
+			}
+			progressRun := startProgress(cmd, ui)
+			defer progressRun.Stop()
+			deleted, err := service.Delete(progressRun.Context(), app.DeleteArchiveRequest{
 				Repository: repository,
-				ArchiveID:  args[0],
+				ArchiveID:  archiveID,
+				Progress:   progressRun.Reporter(),
 			})
+			progressRun.Stop()
 			if err != nil {
 				return fmt.Errorf("delete archive: %w", err)
 			}
 			_, err = fmt.Fprintf(
 				cmd.OutOrStdout(),
 				"Deleted archive %s from repository %s.\nartifacts: %d\nartifact_bytes: %d (%s)\n",
-				args[0],
+				archiveID,
 				repository.Name,
 				deleted.Artifacts,
 				deleted.ArtifactBytes,
@@ -66,27 +88,41 @@ func newArchiveDeleteCmd(service app.ArchiveService, current func() appconfig.Co
 	return command
 }
 
-func newArchiveCreateCmd(service app.ArchiveService, current func() appconfig.Config) *cobra.Command {
+func newArchiveCreateCmd(service app.ArchiveService, current func() appconfig.Config, ui *uiOptions) *cobra.Command {
 	var name string
 	command := &cobra.Command{
-		Use:   "create <path>...",
+		Use:   "create [path]...",
 		Short: "Create an archive from files and directories",
-		Args:  cobra.MinimumNArgs(1),
+		Args:  cobra.ArbitraryArgs,
 		RunE: func(cmd *cobra.Command, paths []string) error {
-			repository, err := archiveRepository(current())
-			if err != nil {
-				return err
-			}
 			if service == nil {
 				return pendingFeature("archive create")
 			}
+			cfg := current()
+			var repository app.ArchiveRepository
+			var err error
+			if len(paths) == 0 {
+				if !ui.canPrompt(cmd) {
+					return errors.New("at least one source path is required in non-interactive mode")
+				}
+				repository, paths, err = runArchiveCreateWizard(cmd, cfg, ui, &name)
+			} else {
+				repository, err = archiveRepository(cfg)
+			}
+			if err != nil {
+				return err
+			}
 
-			created, err := service.Create(cmd.Context(), app.CreateArchiveRequest{
+			progressRun := startProgress(cmd, ui)
+			defer progressRun.Stop()
+			created, err := service.Create(progressRun.Context(), app.CreateArchiveRequest{
 				Repository:  repository,
 				Name:        name,
 				Paths:       paths,
 				ToolVersion: Version,
+				Progress:    progressRun.Reporter(),
 			})
+			progressRun.Stop()
 			if err != nil {
 				return fmt.Errorf("create archive: %w", err)
 			}
@@ -153,33 +189,49 @@ func newArchiveListCmd(service app.ArchiveService, current func() appconfig.Conf
 	}
 }
 
-func newArchiveVerifyCmd(service app.ArchiveService, current func() appconfig.Config) *cobra.Command {
+func newArchiveVerifyCmd(service app.ArchiveService, current func() appconfig.Config, ui *uiOptions) *cobra.Command {
 	var artifactsOnly bool
 	command := &cobra.Command{
-		Use:   "verify <archive-id>",
+		Use:   "verify [archive-id]",
 		Short: "Verify archive artifacts and checksums",
-		Args:  cobra.ExactArgs(1),
+		Args:  cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			repository, err := archiveRepository(current())
-			if err != nil {
-				return err
-			}
 			if service == nil {
 				return pendingFeature("archive verify")
 			}
+			cfg := current()
+			var repository app.ArchiveRepository
+			archiveID := ""
+			var err error
+			if len(args) == 0 {
+				if !ui.canPrompt(cmd) {
+					return errors.New("archive id is required in non-interactive mode")
+				}
+				repository, archiveID, err = chooseArchive(cmd, service, cfg, ui, "Archive to verify")
+			} else {
+				archiveID = args[0]
+				repository, err = archiveRepository(cfg)
+			}
+			if err != nil {
+				return err
+			}
 
-			result, err := service.Verify(cmd.Context(), app.VerifyArchiveRequest{
+			progressRun := startProgress(cmd, ui)
+			defer progressRun.Stop()
+			result, err := service.Verify(progressRun.Context(), app.VerifyArchiveRequest{
 				Repository:    repository,
-				ArchiveID:     args[0],
+				ArchiveID:     archiveID,
 				ArtifactsOnly: artifactsOnly,
+				Progress:      progressRun.Reporter(),
 			})
+			progressRun.Stop()
 			if err != nil {
 				return fmt.Errorf("verify archive: %w", err)
 			}
 			_, err = fmt.Fprintf(
 				cmd.OutOrStdout(),
 				"Archive %s is valid.\nartifacts: %d\nartifact_bytes: %d (%s)\nfiles: %d\nfile_bytes: %d (%s)\n",
-				args[0],
+				archiveID,
 				result.Artifacts,
 				result.ArtifactBytes,
 				humanBytes(result.ArtifactBytes),

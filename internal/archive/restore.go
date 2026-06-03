@@ -17,10 +17,11 @@ import (
 
 	"GoArchive/internal/app"
 	"GoArchive/internal/manifest"
+	"GoArchive/internal/progress"
 )
 
 func (s *Service) Restore(ctx context.Context, request app.RestoreArchiveRequest) error {
-	value, archivePrefix, store, err := s.loadArchive(ctx, request.Repository, request.ArchiveID)
+	value, archivePrefix, store, err := s.loadArchive(ctx, request.Repository, request.ArchiveID, request.Progress)
 	if err != nil {
 		return err
 	}
@@ -28,6 +29,7 @@ func (s *Service) Restore(ctx context.Context, request app.RestoreArchiveRequest
 		if _, err := s.Verify(ctx, app.VerifyArchiveRequest{
 			Repository: request.Repository,
 			ArchiveID:  request.ArchiveID,
+			Progress:   request.Progress,
 		}); err != nil {
 			return fmt.Errorf("verify before restore: %w", err)
 		}
@@ -51,8 +53,8 @@ func (s *Service) Restore(ctx context.Context, request app.RestoreArchiveRequest
 	}
 
 	verification := app.VerifyArchiveResult{}
-	if err := processArchiveFiles(ctx, store, request.Repository.WorkingDir, archivePrefix, value, false, func(entry manifest.Entry, zipped *zip.File) error {
-		return restoreZIPEntry(ctx, root, entry, zipped, request.Overwrite)
+	if err := processArchiveFiles(ctx, store, request.Repository.WorkingDir, archivePrefix, value, false, request.Progress, progress.PhaseRestore, func(entry manifest.Entry, zipped *zip.File, tracker *progress.Tracker) error {
+		return restoreZIPEntry(ctx, root, entry, zipped, request.Overwrite, tracker)
 	}, &verification); err != nil {
 		return err
 	}
@@ -177,7 +179,7 @@ func createRestoreDirectory(root string, entry manifest.Entry) error {
 	return rejectRestoreSymlinks(root, target, true)
 }
 
-func restoreZIPEntry(ctx context.Context, root string, entry manifest.Entry, zipped *zip.File, overwrite bool) error {
+func restoreZIPEntry(ctx context.Context, root string, entry manifest.Entry, zipped *zip.File, overwrite bool, tracker *progress.Tracker) error {
 	target, err := restorePath(root, entry.Path)
 	if err != nil {
 		return err
@@ -203,7 +205,10 @@ func restoreZIPEntry(ctx context.Context, root string, entry manifest.Entry, zip
 		return fmt.Errorf("open ZIP entry %q: %w", entry.Path, err)
 	}
 	hash := sha256.New()
-	written, copyErr := io.Copy(io.MultiWriter(temporary, hash), archiveContextReader{ctx: ctx, reader: reader})
+	written, copyErr := io.Copy(io.MultiWriter(temporary, hash), progress.Reader{
+		Source:  archiveContextReader{ctx: ctx, reader: reader},
+		Tracker: tracker,
+	})
 	readCloseErr := reader.Close()
 	if copyErr != nil {
 		return fmt.Errorf("restore file %q: %w", entry.Path, copyErr)

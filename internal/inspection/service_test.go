@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"GoArchive/internal/app"
+	internalprogress "GoArchive/internal/progress"
 )
 
 func TestStatisticsCountsFilesExtensionsAndDuplicates(t *testing.T) {
@@ -117,6 +118,45 @@ func TestFormatsDetectsContentInsteadOfExtension(t *testing.T) {
 		if byFormat[format].MediaType != mediaType {
 			t.Errorf("format %q = %#v, want media type %q", format, byFormat[format], mediaType)
 		}
+	}
+}
+
+func TestInspectionReportsScanningDetectionAndHashing(t *testing.T) {
+	root := t.TempDir()
+	writeTestFile(t, filepath.Join(root, "one.txt"), []byte("four"))
+	writeTestFile(t, filepath.Join(root, "two.bin"), []byte{1, 2, 3})
+
+	statisticsEvents := make(map[internalprogress.Phase]internalprogress.Event)
+	statisticsReporter := internalprogress.ReporterFunc(func(event internalprogress.Event) {
+		statisticsEvents[event.Phase] = event
+	})
+	if _, err := New().Statistics(context.Background(), app.InspectRequest{
+		Paths:     []string{root},
+		Checksums: true,
+		Progress:  statisticsReporter,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	assertProgressEvent(t, statisticsEvents[internalprogress.PhaseScan], 3, 0)
+	assertProgressEvent(t, statisticsEvents[internalprogress.PhaseHash], 7, 0)
+
+	formatEvents := make(map[internalprogress.Phase]internalprogress.Event)
+	if _, err := New().Formats(context.Background(), app.InspectRequest{
+		Paths: []string{root},
+		Progress: internalprogress.ReporterFunc(func(event internalprogress.Event) {
+			formatEvents[event.Phase] = event
+		}),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	assertProgressEvent(t, formatEvents[internalprogress.PhaseScan], 3, 0)
+	assertProgressEvent(t, formatEvents[internalprogress.PhaseDetect], 2, 0)
+}
+
+func assertProgressEvent(t *testing.T, event internalprogress.Event, current, total int64) {
+	t.Helper()
+	if !event.Done || event.Current != current || event.Total != total {
+		t.Errorf("progress event = %#v, want current=%d total=%d done", event, current, total)
 	}
 }
 

@@ -30,15 +30,30 @@ type repositoryAddOptions struct {
 	initialize       bool
 }
 
-func newRepositoryAddCmd(service app.RepositoryService, current func() appconfig.Config) *cobra.Command {
+func newRepositoryAddCmd(service app.RepositoryService, current func() appconfig.Config, ui *uiOptions) *cobra.Command {
 	options := repositoryAddOptions{}
 	command := &cobra.Command{
-		Use:   "add <name>",
+		Use:   "add [name]",
 		Short: "Add a repository to the YAML configuration",
-		Args:  cobra.ExactArgs(1),
+		Args:  cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			name := args[0]
 			cfg := current()
+			name := ""
+			if len(args) > 0 {
+				name = args[0]
+			} else {
+				if !ui.canPrompt(cmd) {
+					return errors.New("repository name is required in non-interactive mode; pass a name or run in a terminal")
+				}
+				if len(cfg.Repositories) == 0 {
+					options.setDefault = true
+				}
+				var err error
+				name, err = runRepositoryWizard(cmd, &options, ui)
+				if err != nil {
+					return err
+				}
+			}
 			if _, exists := cfg.Repositories[name]; exists {
 				return fmt.Errorf("repository %q is already configured", name)
 			}
@@ -78,7 +93,9 @@ func newRepositoryAddCmd(service app.RepositoryService, current func() appconfig
 						return fmt.Errorf("repository path %q must not contain config file %q", initializedLocation, configPath)
 					}
 				}
-				metadata, err := service.Initialize(cmd.Context(), app.RepositoryRequest{
+				progressRun := startProgress(cmd, ui)
+				defer progressRun.Stop()
+				metadata, err := service.Initialize(progressRun.Context(), app.RepositoryRequest{
 					Name:        name,
 					Description: repository.Description,
 					Backend:     repository.Backend,
@@ -91,7 +108,9 @@ func newRepositoryAddCmd(service app.RepositoryService, current func() appconfig
 						Endpoint:  repository.S3.Endpoint,
 						PathStyle: repository.S3.PathStyle,
 					},
+					Progress: progressRun.Reporter(),
 				})
+				progressRun.Stop()
 				if err != nil {
 					return fmt.Errorf("initialize repository before adding configuration: %w", err)
 				}
@@ -263,7 +282,7 @@ func newRepositoryRemoveCmd(current func() appconfig.Config) *cobra.Command {
 	return command
 }
 
-func newRepositoryDeleteCmd(service app.RepositoryService, current func() appconfig.Config) *cobra.Command {
+func newRepositoryDeleteCmd(service app.RepositoryService, current func() appconfig.Config, ui *uiOptions) *cobra.Command {
 	var confirmed, force bool
 	command := &cobra.Command{
 		Use:   "delete <name>",
@@ -295,10 +314,14 @@ func newRepositoryDeleteCmd(service app.RepositoryService, current func() appcon
 			if service == nil {
 				return pendingFeature("repository delete")
 			}
-			deleted, err := service.Delete(cmd.Context(), app.DeleteRepositoryRequest{
+			progressRun := startProgress(cmd, ui)
+			defer progressRun.Stop()
+			request.Progress = progressRun.Reporter()
+			deleted, err := service.Delete(progressRun.Context(), app.DeleteRepositoryRequest{
 				Repository: request,
 				Force:      force,
 			})
+			progressRun.Stop()
 			if err != nil {
 				return fmt.Errorf("delete repository: %w", err)
 			}

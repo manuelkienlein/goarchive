@@ -19,10 +19,11 @@ const envPrefix = "GOARCHIVE"
 // Config contains the application settings after Viper has merged defaults,
 // a config file, environment variables, and command-line flags.
 type Config struct {
-	LogLevel          string                      `mapstructure:"log_level" yaml:"log_level,omitempty"`
-	WorkingDir        string                      `mapstructure:"working_dir" yaml:"working_dir,omitempty"`
-	DefaultRepository string                      `mapstructure:"default_repository" yaml:"default_repository,omitempty"`
-	Repositories      map[string]RepositoryConfig `mapstructure:"repositories" yaml:"repositories,omitempty"`
+	LogLevel           string                      `mapstructure:"log_level" yaml:"log_level,omitempty"`
+	WorkingDir         string                      `mapstructure:"working_dir" yaml:"working_dir,omitempty"`
+	SelectedRepository string                      `mapstructure:"repository" yaml:"-"`
+	DefaultRepository  string                      `mapstructure:"default_repository" yaml:"default_repository,omitempty"`
+	Repositories       map[string]RepositoryConfig `mapstructure:"repositories" yaml:"repositories,omitempty"`
 
 	// ConfigFile is the file Viper actually read. It is empty when no file was
 	// found and the application is running with defaults/environment values.
@@ -182,6 +183,9 @@ func (c Config) Validate() error {
 // repository when name is empty.
 func (c Config) ResolveRepository(name string) (string, RepositoryConfig, error) {
 	if name == "" {
+		name = c.SelectedRepository
+	}
+	if name == "" {
 		name = c.DefaultRepository
 	}
 	if name == "" {
@@ -246,9 +250,9 @@ func bindFlags(v *viper.Viper, flags *pflag.FlagSet) error {
 	}
 
 	bindings := map[string]string{
-		"log_level":          "log-level",
-		"working_dir":        "working-dir",
-		"default_repository": "repository",
+		"log_level":   "log-level",
+		"working_dir": "working-dir",
+		"repository":  "repository",
 	}
 
 	for key, flagName := range bindings {

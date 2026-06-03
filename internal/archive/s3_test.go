@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"GoArchive/internal/app"
+	"GoArchive/internal/progress"
 	"GoArchive/internal/repository"
 )
 
@@ -29,7 +30,9 @@ func TestArchiveLifecycleWithRemoteS3Store(t *testing.T) {
 	}
 	service := NewService()
 	service.now = func() time.Time { return time.Date(2026, 8, 26, 12, 0, 0, 0, time.UTC) }
-	service.openStore = func(context.Context, app.ArchiveRepository) (repository.Store, error) { return remote, nil }
+	service.openStore = func(context.Context, app.ArchiveRepository, progress.Reporter) (repository.Store, error) {
+		return remote, nil
+	}
 
 	sourceRoot := t.TempDir()
 	source := filepath.Join(sourceRoot, "source")

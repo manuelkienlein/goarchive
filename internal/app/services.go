@@ -8,6 +8,7 @@ import (
 	"errors"
 
 	"GoArchive/internal/manifest"
+	"GoArchive/internal/progress"
 	"GoArchive/internal/repository"
 )
 
@@ -27,6 +28,7 @@ type RepositoryRequest struct {
 	Location    string
 	WorkingDir  string
 	S3          S3Repository
+	Progress    progress.Reporter
 }
 
 type S3Repository struct {
@@ -59,6 +61,7 @@ type CreateArchiveRequest struct {
 	Name        string
 	Paths       []string
 	ToolVersion string
+	Progress    progress.Reporter
 }
 
 type ArchiveRepository struct {
@@ -79,12 +82,14 @@ type RestoreArchiveRequest struct {
 	TargetDir  string
 	Verify     bool
 	Overwrite  bool
+	Progress   progress.Reporter
 }
 
 type VerifyArchiveRequest struct {
 	Repository    ArchiveRepository
 	ArchiveID     string
 	ArtifactsOnly bool
+	Progress      progress.Reporter
 }
 
 type VerifyArchiveResult struct {
@@ -97,6 +102,7 @@ type VerifyArchiveResult struct {
 type DeleteArchiveRequest struct {
 	Repository ArchiveRepository
 	ArchiveID  string
+	Progress   progress.Reporter
 }
 
 type DeleteArchiveResult struct {
@@ -116,6 +122,7 @@ type InspectRequest struct {
 	Paths          []string
 	FollowSymlinks bool
 	Checksums      bool
+	Progress       progress.Reporter
 }
 
 type Statistics struct {
@@ -155,6 +162,7 @@ type ModernizeRequest struct {
 	DryRun         bool
 	KeepOriginals  bool
 	FollowSymlinks bool
+	Progress       progress.Reporter
 }
 
 type ModernizeResult struct {

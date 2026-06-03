@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"GoArchive/internal/progress"
 	"GoArchive/internal/repository"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -78,6 +79,51 @@ func TestStorePutOpenListAndDeleteSingleObject(t *testing.T) {
 	}
 	if _, exists := api.objects["family/archives/data.bin"]; exists {
 		t.Fatal("Delete() retained physical object")
+	}
+}
+
+func TestStoreReportsSpoolUploadAndDownloadProgress(t *testing.T) {
+	api := newFakeClient()
+	var events []progress.Event
+	store, err := newWithClient(Config{
+		Bucket: "bucket", Prefix: "family", WorkingDir: t.TempDir(),
+		Progress: progress.ReporterFunc(func(event progress.Event) {
+			events = append(events, event)
+		}),
+	}, api, options{
+		partSize: minimumMultipartPartSize, multipartThreshold: 1024, maxPartAttempts: 1, sleep: noSleep,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	contents := []byte("progress payload")
+	if _, err := store.Put(context.Background(), repository.PutObject{
+		Key: "data.bin", Body: bytes.NewReader(contents), Size: int64(len(contents)),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	reader, _, err := store.Open(context.Background(), "data.bin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := io.ReadAll(reader); err != nil {
+		t.Fatal(err)
+	}
+	if err := reader.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, phase := range []progress.Phase{progress.PhaseSpool, progress.PhaseUpload, progress.PhaseDownload} {
+		found := false
+		for _, event := range events {
+			if event.Phase == phase && event.Done && event.Current == int64(len(contents)) {
+				found = true
+				break
+			}
+		}
+		if !found {
+			t.Errorf("events %#v contain no completed %s event", events, phase)
+		}
 	}
 }
 

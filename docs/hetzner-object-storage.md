@@ -96,6 +96,18 @@ bereit.
 
 ## 3. GoArchive-Repository anlegen
 
+Am einfachsten startet man den interaktiven Wizard und wählt dort **Hetzner
+Object Storage** sowie den Bucket-Standort aus:
+
+```bash
+go run . repository add
+```
+
+Der Wizard setzt daraus Region und Basis-Endpoint, lässt optional ein Prefix
+wählen und kann das Repository direkt initialisieren. Access Key und Secret
+Key werden nicht abgefragt und nicht gespeichert; sie müssen vorher wie in
+Abschnitt 2 beschrieben in der AWS Credential Chain verfügbar sein.
+
 Für einen Bucket in Falkenstein kann das Repository vollständig über die CLI
 angelegt und initialisiert werden:
 
@@ -112,6 +124,12 @@ go run . repository add hetzner-archive \
 
 Bei einem gebauten Binary wird `go run .` durch `./bin/goarchive` ersetzt.
 Region und Endpoint müssen zum Standort des Buckets passen.
+
+Wichtig ist der standortbezogene Basis-Endpoint
+`https://fsn1.your-objectstorage.com`. Eine Bucket-Domain wie
+`https://<BUCKET-NAME>.fsn1.your-objectstorage.com` darf nicht als
+`--endpoint` eingetragen werden; der AWS SDK ergänzt den Bucket bei der
+Virtual-Host-Adressierung selbst.
 
 Für Hetzner wird Virtual-Host-Adressierung verwendet. Deshalb darf
 `--path-style` nicht gesetzt werden. Die resultierenden Requests verwenden die
@@ -275,4 +293,3 @@ Fehler beim Multipart-Upload
 `repository object already exists`
 : Das Prefix wurde möglicherweise bereits initialisiert. Statt eines erneuten
   `repository init` zunächst `repository check hetzner-archive` ausführen.
-

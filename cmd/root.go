@@ -37,6 +37,7 @@ func NewRootCmdWithServices(out, errOut io.Writer, services app.Services) *cobra
 	var (
 		configFile string
 		cfg        appconfig.Config
+		ui         = &uiOptions{color: "auto"}
 	)
 
 	rootCmd := &cobra.Command{
@@ -54,8 +55,15 @@ func NewRootCmdWithServices(out, errOut io.Writer, services app.Services) *cobra
 	flags.String("log-level", "", "log level (debug, info, warn, error)")
 	flags.String("working-dir", "", "directory for temporary archive data")
 	flags.String("repository", "", "archive repository (default: configured default_repository)")
+	flags.BoolVar(&ui.noInput, "no-input", false, "disable interactive prompts")
+	flags.BoolVar(&ui.noProgress, "no-progress", false, "disable interactive progress output")
+	flags.BoolVar(&ui.accessible, "accessible", false, "use accessible line-oriented prompts")
+	flags.StringVar(&ui.color, "color", "auto", "color output (auto, always, never)")
 
 	rootCmd.PersistentPreRunE = func(command *cobra.Command, _ []string) error {
+		if err := ui.validate(); err != nil {
+			return err
+		}
 		if command.Annotations[skipConfigAnnotation] == "true" {
 			return nil
 		}
@@ -70,12 +78,12 @@ func NewRootCmdWithServices(out, errOut io.Writer, services app.Services) *cobra
 	}
 
 	rootCmd.AddCommand(
-		newArchiveCmd(services.Archives, func() appconfig.Config { return cfg }),
+		newArchiveCmd(services.Archives, func() appconfig.Config { return cfg }, ui),
 		newConfigCmd(func() appconfig.Config { return cfg }),
-		newInspectCmd(services.Inspector),
-		newModernizeCmd(services.Modernizer),
-		newRepositoryCmd(services.Repositories, func() appconfig.Config { return cfg }),
-		newRestoreCmd(services.Archives, func() appconfig.Config { return cfg }),
+		newInspectCmd(services.Inspector, ui),
+		newModernizeCmd(services.Modernizer, ui),
+		newRepositoryCmd(services.Repositories, func() appconfig.Config { return cfg }, ui),
+		newRestoreCmd(services.Archives, func() appconfig.Config { return cfg }, ui),
 		newVersionCmd(),
 	)
 

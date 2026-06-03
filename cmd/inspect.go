@@ -10,19 +10,19 @@ import (
 	"github.com/spf13/cobra"
 )
 
-func newInspectCmd(service app.InspectionService) *cobra.Command {
+func newInspectCmd(service app.InspectionService, ui *uiOptions) *cobra.Command {
 	command := &cobra.Command{
 		Use:   "inspect",
 		Short: "Analyze files without archiving them",
 	}
 	command.AddCommand(
-		newInspectStatsCmd(service),
-		newInspectFormatsCmd(service),
+		newInspectStatsCmd(service, ui),
+		newInspectFormatsCmd(service, ui),
 	)
 	return command
 }
 
-func newInspectStatsCmd(service app.InspectionService) *cobra.Command {
+func newInspectStatsCmd(service app.InspectionService, ui *uiOptions) *cobra.Command {
 	var request app.InspectRequest
 	command := &cobra.Command{
 		Use:   "stats <path>...",
@@ -33,7 +33,11 @@ func newInspectStatsCmd(service app.InspectionService) *cobra.Command {
 				return pendingFeature("inspect stats")
 			}
 			request.Paths = paths
-			stats, err := service.Statistics(cmd.Context(), request)
+			progressRun := startProgress(cmd, ui)
+			defer progressRun.Stop()
+			request.Progress = progressRun.Reporter()
+			stats, err := service.Statistics(progressRun.Context(), request)
+			progressRun.Stop()
 			if err != nil {
 				return fmt.Errorf("inspect statistics: %w", err)
 			}
@@ -70,7 +74,7 @@ func newInspectStatsCmd(service app.InspectionService) *cobra.Command {
 	return command
 }
 
-func newInspectFormatsCmd(service app.InspectionService) *cobra.Command {
+func newInspectFormatsCmd(service app.InspectionService, ui *uiOptions) *cobra.Command {
 	var request app.InspectRequest
 	command := &cobra.Command{
 		Use:   "formats <path>...",
@@ -81,7 +85,11 @@ func newInspectFormatsCmd(service app.InspectionService) *cobra.Command {
 				return pendingFeature("inspect formats")
 			}
 			request.Paths = paths
-			formats, err := service.Formats(cmd.Context(), request)
+			progressRun := startProgress(cmd, ui)
+			defer progressRun.Stop()
+			request.Progress = progressRun.Reporter()
+			formats, err := service.Formats(progressRun.Context(), request)
+			progressRun.Stop()
 			if err != nil {
 				return fmt.Errorf("inspect formats: %w", err)
 			}

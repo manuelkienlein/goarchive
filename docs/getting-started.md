@@ -77,6 +77,19 @@ erste Repository automatisch als Standard gesetzt:
 
 Bei dieser Variante ist der folgende Initialisierungsschritt bereits erledigt.
 
+In einem interaktiven Terminal geht es auch ohne Optionen. Der Wizard fragt
+Name, Provider, Ziel und Archiveinstellungen ab und bietet die direkte
+Initialisierung an:
+
+```bash
+./bin/goarchive repository add
+```
+
+Neben lokalen Verzeichnissen stehen Presets für Amazon S3, Hetzner Object
+Storage und eigene S3-kompatible Endpoints zur Auswahl. Für Automatisierung
+bleibt die nachfolgend gezeigte flag-basierte Form vorgesehen; `--no-input`
+stellt sicher, dass ein Lauf niemals auf eine Eingabe wartet.
+
 Für S3 kann das Repository ebenfalls vollständig über die CLI angelegt werden.
 Die AWS-Zugangsdaten kommen aus der Standard-Credential-Chain und nicht aus der
 GoArchive-Konfiguration:
@@ -135,6 +148,12 @@ untersucht werden:
 Datenmengen entsprechend lange dauern. Symlinks werden nur mit
 `--follow-symlinks` verfolgt.
 
+In einem interaktiven Terminal zeigt GoArchive beim Scan laufende Eintrags- und
+Dateizähler. Formaterkennung und Hashing erscheinen als eigene Statusphasen;
+beim Hashing wird die bereits gelesene Datenmenge angezeigt. Der Scanner macht
+dafür keinen zusätzlichen Vorab-Durchlauf, weshalb der zunächst unbekannte
+Gesamtumfang bewusst als Spinner dargestellt wird.
+
 Der erste ausführbare Modernisierungsworkflow konvertiert erkannte BMP-Dateien
 verlustfrei in ein separates Ziel:
 
@@ -145,9 +164,20 @@ verlustfrei in ein separates Ziel:
 GoArchive behält die Originale, überschreibt keine vorhandenen Ziele und legt
 Prüfsummen, Konverterparameter und Validierungsergebnis in
 `modernization.json` ab. Andere geplante Quellformate werden bei einem Run noch
-übersprungen.
+übersprungen. Nach der Kandidaten-Inventur ist deren Eingabegröße bekannt;
+GoArchive wechselt dann auf eine bytebasierte Konvertierungs-Progressbar und
+zeigt die aktuell bearbeitete Quelldatei.
 
 ## 5. Archiv erstellen
+
+In einem interaktiven Terminal kann der geführte Ablauf Repository,
+Quelldateien oder -verzeichnisse und einen optionalen Archivnamen abfragen:
+
+```bash
+./bin/goarchive archive create
+```
+
+Der direkte, skriptfähige Aufruf bleibt unverändert:
 
 ```bash
 ./bin/goarchive archive create ./photos ./documents --name first-backup
@@ -177,7 +207,13 @@ Ein anderes konfiguriertes Repository wird über das globale Flag ausgewählt:
 
 ## 6. Archiv prüfen
 
-Ersetze `<archive-id>` durch die ausgegebene ID:
+Ohne ID bietet das Terminal eine gefilterte Auswahl der vollständigen Archive:
+
+```bash
+./bin/goarchive archive verify
+```
+
+Alternativ ersetze `<archive-id>` durch die ausgegebene ID:
 
 ```bash
 ./bin/goarchive archive verify <archive-id>
@@ -201,7 +237,15 @@ nicht jede Manifest-Datei separat.
 
 ## 7. Wiederherstellen
 
-Für einen ersten Restore sollte ein neues Zielverzeichnis verwendet werden:
+Der interaktive Ablauf fragt Repository, Archiv, Ziel und Sicherheitsoptionen
+ab:
+
+```bash
+./bin/goarchive restore
+```
+
+Für einen direkten ersten Restore sollte ein neues Zielverzeichnis verwendet
+werden:
 
 ```bash
 ./bin/goarchive restore <archive-id> --target ./restored

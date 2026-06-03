@@ -12,6 +12,11 @@ Die Erkennung verwendet den Dateiinhalt und bei Containerformaten ausgewählte
 interne Merkmale. Eine irreführende Dateiendung allein löst deshalb keine
 Modernisierungsempfehlung aus.
 
+In einem interaktiven Terminal werden Traversierung und Formaterkennung als
+laufende Statusphasen angezeigt. Weil der Planner den Dateibaum nicht nur für
+eine Prozentberechnung doppelt liest, ist der Gesamtumfang dabei zunächst
+unbekannt und wird als Spinner mit Zählern dargestellt.
+
 ## Ausgabe
 
 Der Bericht enthält:
@@ -92,6 +97,12 @@ Für jede Konvertierung führt GoArchive folgende Prüfungen aus:
 4. die Quelle erneut hashen, um Änderungen während des Laufs zu erkennen,
 5. das Ergebnis atomar veröffentlichen und `modernization.json` zuletzt
    schreiben.
+
+Nach der Inventur zeigt der Run eine bytebasierte Progressbar über alle
+Kandidaten sowie den aktuell konvertierten Quellpfad. Innerhalb einer Datei
+werden Hashing, Konvertierung, Validierung, erneute Quellprüfung und
+Veröffentlichung benannt. Das Veröffentlichen des Provenance-Berichts wird
+anschließend als eigene Statusphase dargestellt.
 
 Der Provenance-Bericht enthält Quell- und Zielpfad, Formate, Größen, SHA-256,
 Konvertername und -version, Parameter sowie die ausgeführten Prüfungen.

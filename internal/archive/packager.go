@@ -13,6 +13,7 @@ import (
 
 	"GoArchive/internal/app"
 	"GoArchive/internal/manifest"
+	"GoArchive/internal/progress"
 	"GoArchive/internal/repository"
 )
 
@@ -24,13 +25,19 @@ func writePart(
 	files []sourceFile,
 	value *manifest.Manifest,
 	target app.ArchiveRepository,
+	reporter progress.Reporter,
 ) (manifest.Artifact, error) {
 	artifactKey := fmt.Sprintf("data/part-%04d.zip", partNumber)
+	var total int64
+	for _, file := range files {
+		total += file.size
+	}
+	tracker := progress.NewTracker(reporter, progress.PhasePackage, artifactKey, total)
 	objectKey := path.Join(archivePrefix, artifactKey)
 	reader, writer := io.Pipe()
 	done := make(chan error, 1)
 	go func() {
-		err := writeZIP(ctx, writer, files, value, artifactKey, target.Compression, target.CompressionLevel)
+		err := writeZIP(ctx, writer, files, value, artifactKey, target.Compression, target.CompressionLevel, tracker)
 		_ = writer.CloseWithError(err)
 		done <- err
 	}()
@@ -44,6 +51,7 @@ func writePart(
 	if putErr != nil {
 		_ = reader.CloseWithError(putErr)
 	}
+	tracker.Done()
 	writeErr := <-done
 	if writeErr != nil {
 		return manifest.Artifact{}, fmt.Errorf("create artifact %q: %w", artifactKey, writeErr)
@@ -69,6 +77,7 @@ func writeZIP(
 	artifactKey string,
 	compression string,
 	compressionLevel int,
+	tracker *progress.Tracker,
 ) error {
 	method, err := zipMethod(compression)
 	if err != nil {
@@ -118,7 +127,10 @@ func writeZIP(
 		}
 
 		hash := sha256.New()
-		written, copyErr := io.Copy(io.MultiWriter(entry, hash), archiveContextReader{ctx: ctx, reader: file})
+		written, copyErr := io.Copy(io.MultiWriter(entry, hash), progress.Reader{
+			Source:  archiveContextReader{ctx: ctx, reader: file},
+			Tracker: tracker,
+		})
 		afterCopy, statErr := file.Stat()
 		closeErr := file.Close()
 		if copyErr != nil {
