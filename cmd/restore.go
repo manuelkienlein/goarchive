@@ -21,7 +21,7 @@ func newRestoreCmd(service app.ArchiveService, current func() appconfig.Config) 
 		Short: "Restore an archive into a local directory",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			repository, _, err := current().ResolveRepository("")
+			repository, err := archiveRepository(current())
 			if err != nil {
 				return err
 			}

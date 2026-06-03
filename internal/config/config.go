@@ -175,6 +175,31 @@ func (c Config) ResolveRepository(name string) (string, RepositoryConfig, error)
 	return name, repository, nil
 }
 
+// ResolveLocalPath resolves a local repository path relative to the config
+// file. This keeps repository locations stable when the CLI is called from a
+// different working directory.
+func (c Config) ResolveLocalPath(repository RepositoryConfig) (string, error) {
+	if repository.Backend != "local" {
+		return "", fmt.Errorf("backend %q is not local", repository.Backend)
+	}
+	if filepath.IsAbs(repository.Local.Path) {
+		return filepath.Clean(repository.Local.Path), nil
+	}
+
+	baseDirectory, err := os.Getwd()
+	if err != nil {
+		return "", fmt.Errorf("resolve working directory: %w", err)
+	}
+	if c.ConfigFile != "" {
+		configFile, err := filepath.Abs(c.ConfigFile)
+		if err != nil {
+			return "", fmt.Errorf("resolve config path %q: %w", c.ConfigFile, err)
+		}
+		baseDirectory = filepath.Dir(configFile)
+	}
+	return filepath.Clean(filepath.Join(baseDirectory, repository.Local.Path)), nil
+}
+
 func bindFlags(v *viper.Viper, flags *pflag.FlagSet) error {
 	if flags == nil {
 		return nil

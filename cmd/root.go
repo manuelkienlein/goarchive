@@ -5,8 +5,10 @@ import (
 	"os"
 
 	"GoArchive/internal/app"
+	archiveservice "GoArchive/internal/archive"
 	appconfig "GoArchive/internal/config"
 	"GoArchive/internal/inspection"
+	localrepo "GoArchive/internal/repository/local"
 
 	"github.com/spf13/cobra"
 )
@@ -20,7 +22,9 @@ func Execute() error {
 // makes commands easy to test without sharing global state.
 func NewRootCmd(out, errOut io.Writer) *cobra.Command {
 	return NewRootCmdWithServices(out, errOut, app.Services{
-		Inspector: inspection.New(),
+		Archives:     archiveservice.NewService(),
+		Inspector:    inspection.New(),
+		Repositories: localrepo.NewService(),
 	})
 }
 
@@ -68,7 +72,7 @@ func NewRootCmdWithServices(out, errOut io.Writer, services app.Services) *cobra
 		newConfigCmd(func() appconfig.Config { return cfg }),
 		newInspectCmd(services.Inspector),
 		newModernizeCmd(services.Modernizer),
-		newRepositoryCmd(func() appconfig.Config { return cfg }),
+		newRepositoryCmd(services.Repositories, func() appconfig.Config { return cfg }),
 		newRestoreCmd(services.Archives, func() appconfig.Config { return cfg }),
 		newVersionCmd(),
 	)

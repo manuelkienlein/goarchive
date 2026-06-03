@@ -13,6 +13,10 @@ go run . version
 go run . config
 go run . repository list
 go run . repository show local-main
+go run . repository init local-main
+go run . repository check local-main
+go run . archive create ./photos ./documents --name first-backup
+go run . archive list
 go run . inspect stats ./photos
 go run . inspect stats ./photos --checksums
 go run . inspect formats ./photos
@@ -41,7 +45,7 @@ Die Priorität ist: Flags, Umgebungsvariablen, Konfigurationsdatei, Standardwert
 
 ```text
 goarchive
-├── repository list|show
+├── repository init|check|list|show
 ├── archive create|list|verify
 ├── restore
 ├── inspect stats|formats
@@ -50,14 +54,27 @@ goarchive
 └── version
 ```
 
-`repository`, `config`, `version` sowie `inspect stats/formats` funktionieren
-bereits. Der lokale Scanner zählt Dateien, Verzeichnisse und Symlinks, gruppiert
-Größen nach Endung und erkennt grundlegende Formate anhand ihres Inhalts. Mit
+`repository init/check/list/show`, `archive create/list`, `config`, `version`
+sowie `inspect stats/formats` funktionieren bereits. `repository init`
+initialisiert eine konfigurierte lokale Destination mit einer versionierten
+`repository.json`. `repository check` validiert Identität, Metadaten und das
+lokale Object-Layout. Relative Repository-Pfade werden relativ zur Config-Datei
+aufgelöst.
+
+`archive create` inventarisiert lokale Quellen, bündelt reguläre Dateien in
+unabhängige ZIP-Parts und berechnet SHA-256 für Originaldateien und gespeicherte
+Artifacts. Leere Verzeichnisse und Symlinks werden im Manifest erhalten, aber
+Symlinks werden nicht verfolgt. `manifest.json` wird als letzter Commit-Schritt
+geschrieben; `archive list` zeigt nur Archive mit einem vollständigen, gültigen
+Manifest.
+
+Der lokale Scanner zählt Dateien, Verzeichnisse und Symlinks, gruppiert Größen
+nach Endung und erkennt grundlegende Formate anhand ihres Inhalts. Mit
 `--checksums` werden SHA-256-Prüfsummen gelesen und mögliche Duplikate
 ausgewiesen. Überlappende Eingabepfade werden nur einmal gezählt; Symlinks werden
 nur mit `--follow-symlinks` verfolgt.
 
-Archivierung, Restore und Modernisierung sind bis zu testbaren
+`archive verify`, Restore und Modernisierung sind bis zu testbaren
 Service-Interfaces verdrahtet und geben momentan eine eindeutige
 `not implemented`-Meldung zurück. S3 und externe Konverter sind noch nicht
 eingebunden.

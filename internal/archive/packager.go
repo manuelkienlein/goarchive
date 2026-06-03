@@ -1,0 +1,167 @@
+package archive
+
+import (
+	"archive/zip"
+	"compress/flate"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
+	"io"
+	"os"
+	"path"
+
+	"GoArchive/internal/app"
+	"GoArchive/internal/manifest"
+	"GoArchive/internal/repository"
+	localrepo "GoArchive/internal/repository/local"
+)
+
+func writePart(
+	ctx context.Context,
+	store *localrepo.Store,
+	archivePrefix string,
+	partNumber int,
+	files []sourceFile,
+	value *manifest.Manifest,
+	target app.ArchiveRepository,
+) (manifest.Artifact, error) {
+	artifactKey := fmt.Sprintf("data/part-%04d.zip", partNumber)
+	objectKey := path.Join(archivePrefix, artifactKey)
+	reader, writer := io.Pipe()
+	done := make(chan error, 1)
+	go func() {
+		err := writeZIP(ctx, writer, files, value, target.Compression, target.CompressionLevel)
+		_ = writer.CloseWithError(err)
+		done <- err
+	}()
+
+	info, putErr := store.Put(ctx, repository.PutObject{
+		Key:         objectKey,
+		Body:        reader,
+		Size:        -1,
+		ContentType: "application/zip",
+	})
+	if putErr != nil {
+		_ = reader.CloseWithError(putErr)
+	}
+	writeErr := <-done
+	if writeErr != nil {
+		return manifest.Artifact{}, fmt.Errorf("create artifact %q: %w", artifactKey, writeErr)
+	}
+	if putErr != nil {
+		return manifest.Artifact{}, fmt.Errorf("store artifact %q: %w", artifactKey, putErr)
+	}
+
+	return manifest.Artifact{
+		Key:         artifactKey,
+		Size:        info.Size,
+		Format:      target.Format,
+		Compression: target.Compression,
+		Checksums:   info.Checksums,
+	}, nil
+}
+
+func writeZIP(
+	ctx context.Context,
+	output io.Writer,
+	files []sourceFile,
+	value *manifest.Manifest,
+	compression string,
+	compressionLevel int,
+) error {
+	method, err := zipMethod(compression)
+	if err != nil {
+		return err
+	}
+	zipWriter := zip.NewWriter(output)
+	if method == zip.Deflate {
+		if compressionLevel < flate.HuffmanOnly || compressionLevel > flate.BestCompression {
+			return fmt.Errorf("invalid deflate compression level %d", compressionLevel)
+		}
+		zipWriter.RegisterCompressor(zip.Deflate, func(writer io.Writer) (io.WriteCloser, error) {
+			return flate.NewWriter(writer, compressionLevel)
+		})
+	}
+
+	for _, source := range files {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		file, err := os.Open(source.localPath)
+		if err != nil {
+			return fmt.Errorf("open source %q: %w", source.localPath, err)
+		}
+		info, err := file.Stat()
+		if err != nil {
+			file.Close()
+			return fmt.Errorf("inspect source %q: %w", source.localPath, err)
+		}
+		if !info.Mode().IsRegular() || info.Size() != source.size || !info.ModTime().Equal(source.modifiedAt) {
+			file.Close()
+			return fmt.Errorf("source %q changed after inventory", source.localPath)
+		}
+
+		header, err := zip.FileInfoHeader(info)
+		if err != nil {
+			file.Close()
+			return fmt.Errorf("create ZIP header for %q: %w", source.localPath, err)
+		}
+		header.Name = source.archivePath
+		header.Method = method
+		header.Modified = source.modifiedAt
+		header.SetMode(source.mode)
+		entry, err := zipWriter.CreateHeader(header)
+		if err != nil {
+			file.Close()
+			return fmt.Errorf("create ZIP entry %q: %w", source.archivePath, err)
+		}
+
+		hash := sha256.New()
+		written, copyErr := io.Copy(io.MultiWriter(entry, hash), archiveContextReader{ctx: ctx, reader: file})
+		afterCopy, statErr := file.Stat()
+		closeErr := file.Close()
+		if copyErr != nil {
+			return fmt.Errorf("read source %q: %w", source.localPath, copyErr)
+		}
+		if closeErr != nil {
+			return fmt.Errorf("close source %q: %w", source.localPath, closeErr)
+		}
+		if statErr != nil {
+			return fmt.Errorf("inspect source %q after read: %w", source.localPath, statErr)
+		}
+		if written != source.size || afterCopy.Size() != source.size || !afterCopy.ModTime().Equal(source.modifiedAt) {
+			return fmt.Errorf("source %q changed while archiving", source.localPath)
+		}
+		value.Entries[source.manifestIndex].Checksums = map[string]string{
+			"sha256": hex.EncodeToString(hash.Sum(nil)),
+		}
+	}
+	if err := zipWriter.Close(); err != nil {
+		return fmt.Errorf("close ZIP: %w", err)
+	}
+	return nil
+}
+
+func zipMethod(compression string) (uint16, error) {
+	switch compression {
+	case "deflate":
+		return zip.Deflate, nil
+	case "store", "none":
+		return zip.Store, nil
+	default:
+		return 0, fmt.Errorf("ZIP compression %q: %w", compression, app.ErrNotImplemented)
+	}
+}
+
+type archiveContextReader struct {
+	ctx    context.Context
+	reader io.Reader
+}
+
+func (r archiveContextReader) Read(buffer []byte) (int, error) {
+	if err := r.ctx.Err(); err != nil {
+		return 0, err
+	}
+	return r.reader.Read(buffer)
+}

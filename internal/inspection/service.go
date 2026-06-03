@@ -65,15 +65,15 @@ func (*Service) Statistics(ctx context.Context, request app.InspectRequest) (app
 func (*Service) Formats(ctx context.Context, request app.InspectRequest) ([]app.FormatGroup, error) {
 	groups := make(map[formatKey]app.FormatGroup)
 	visitor := func(filePath string, info os.FileInfo) error {
-		detected, err := detectFileFormat(filePath)
+		detected, err := DetectFormat(filePath)
 		if err != nil {
 			return err
 		}
 
-		key := formatKey{format: detected.format, mediaType: detected.mediaType}
+		key := formatKey{format: detected.Name, mediaType: detected.MediaType}
 		group := groups[key]
-		group.Format = detected.format
-		group.MediaType = detected.mediaType
+		group.Format = detected.Name
+		group.MediaType = detected.MediaType
 		group.Files++
 		group.Bytes += info.Size()
 		groups[key] = group

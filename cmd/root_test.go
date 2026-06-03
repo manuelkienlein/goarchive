@@ -71,6 +71,40 @@ repositories:
 	}
 }
 
+func TestRepositoryInitAndCheckCommands(t *testing.T) {
+	configDirectory := t.TempDir()
+	configFile := filepath.Join(configDirectory, "config.yaml")
+	contents := []byte("default_repository: local-main\nrepositories:\n  local-main:\n    description: Test repository\n    backend: local\n    local:\n      path: ./repository-data\n")
+	if err := os.WriteFile(configFile, contents, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	var initOut, initErr bytes.Buffer
+	root := NewRootCmd(&initOut, &initErr)
+	root.SetArgs([]string{"repository", "init", "--config", configFile})
+	if err := root.Execute(); err != nil {
+		t.Fatalf("repository init error = %v; stderr = %q", err, initErr.String())
+	}
+	if !strings.Contains(initOut.String(), "Initialized repository local-main") {
+		t.Errorf("init output = %q", initOut.String())
+	}
+	if _, err := os.Stat(filepath.Join(configDirectory, "repository-data", "repository.json")); err != nil {
+		t.Fatalf("repository.json was not created relative to config: %v", err)
+	}
+
+	var checkOut, checkErr bytes.Buffer
+	root = NewRootCmd(&checkOut, &checkErr)
+	root.SetArgs([]string{"repository", "check", "local-main", "--config", configFile})
+	if err := root.Execute(); err != nil {
+		t.Fatalf("repository check error = %v; stderr = %q", err, checkErr.String())
+	}
+	for _, want := range []string{"status: ok", "name: local-main", "schema_version: 1", "objects: 0"} {
+		if !strings.Contains(checkOut.String(), want) {
+			t.Errorf("check output %q does not contain %q", checkOut.String(), want)
+		}
+	}
+}
+
 func TestArchiveCreateDelegatesToService(t *testing.T) {
 	configFile := filepath.Join(t.TempDir(), "config.yaml")
 	contents := []byte("default_repository: local-main\nrepositories:\n  local-main:\n    backend: local\n    local:\n      path: ./archives\n")
@@ -86,7 +120,7 @@ func TestArchiveCreateDelegatesToService(t *testing.T) {
 	if err := root.Execute(); err != nil {
 		t.Fatalf("Execute() error = %v; stderr = %q", err, stderr.String())
 	}
-	if service.createRequest.Repository != "local-main" || service.createRequest.Name != "snapshot" {
+	if service.createRequest.Repository.Name != "local-main" || service.createRequest.Name != "snapshot" {
 		t.Errorf("create request = %#v", service.createRequest)
 	}
 	if len(service.createRequest.Paths) != 2 {
@@ -94,6 +128,52 @@ func TestArchiveCreateDelegatesToService(t *testing.T) {
 	}
 	if !strings.Contains(stdout.String(), "archive-123") {
 		t.Errorf("output = %q, want archive id", stdout.String())
+	}
+}
+
+func TestArchiveCreateAndListCommandsUseLocalService(t *testing.T) {
+	base := t.TempDir()
+	configFile := filepath.Join(base, "config.yaml")
+	contents := []byte("default_repository: local-main\nrepositories:\n  local-main:\n    backend: local\n    local:\n      path: ./repository\n    archive:\n      format: zip\n      compression: deflate\n      level: 6\n      part_size: 4B\n")
+	if err := os.WriteFile(configFile, contents, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	source := filepath.Join(base, "source")
+	if err := os.Mkdir(source, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(source, "file.txt"), []byte("payload"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	root := NewRootCmd(&bytes.Buffer{}, &bytes.Buffer{})
+	root.SetArgs([]string{"repository", "init", "--config", configFile})
+	if err := root.Execute(); err != nil {
+		t.Fatal(err)
+	}
+
+	var createOut, createErr bytes.Buffer
+	root = NewRootCmd(&createOut, &createErr)
+	root.SetArgs([]string{"archive", "create", source, "--name", "snapshot", "--config", configFile})
+	if err := root.Execute(); err != nil {
+		t.Fatalf("archive create error = %v; stderr = %q", err, createErr.String())
+	}
+	for _, want := range []string{"Created archive", "files: 1", "artifacts: 1"} {
+		if !strings.Contains(createOut.String(), want) {
+			t.Errorf("create output %q does not contain %q", createOut.String(), want)
+		}
+	}
+
+	var listOut, listErr bytes.Buffer
+	root = NewRootCmd(&listOut, &listErr)
+	root.SetArgs([]string{"archive", "list", "--config", configFile})
+	if err := root.Execute(); err != nil {
+		t.Fatalf("archive list error = %v; stderr = %q", err, listErr.String())
+	}
+	for _, want := range []string{"snapshot", "FILES", "7", "7 B"} {
+		if !strings.Contains(listOut.String(), want) {
+			t.Errorf("list output %q does not contain %q", listOut.String(), want)
+		}
 	}
 }
 
@@ -163,11 +243,11 @@ func (f *fakeArchiveService) Create(_ context.Context, request app.CreateArchive
 	return manifest.Manifest{ArchiveID: "archive-123", CreatedAt: time.Now()}, nil
 }
 
-func (*fakeArchiveService) List(context.Context, string) ([]manifest.Manifest, error) {
+func (*fakeArchiveService) List(context.Context, app.ArchiveRepository) ([]manifest.Manifest, error) {
 	return nil, nil
 }
 
-func (*fakeArchiveService) Verify(context.Context, string, string) error {
+func (*fakeArchiveService) Verify(context.Context, app.ArchiveRepository, string) error {
 	return nil
 }
 

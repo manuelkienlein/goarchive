@@ -8,10 +8,10 @@ Archive müssen prüfbar und wiederherstellbar sein. Ein Repository kann lokal
 liegen oder später durch S3 beziehungsweise einen S3-kompatiblen Object Store
 bereitgestellt werden.
 
-Noch nicht Teil der ersten Implementierung sind S3-Transfers, Multipart-Upload,
-echtes Packaging, Video-/Bildkonvertierung, repository-weite Deduplizierung,
-Verschlüsselung und Retention. Für diese Funktionen existieren nur die Grenzen
-im Code.
+Noch nicht Teil der aktuellen Implementierung sind S3-Transfers,
+Multipart-Upload, Restore, vollständiges Verify, Video-/Bildkonvertierung,
+repository-weite Deduplizierung, Verschlüsselung und Retention. Für diese
+Funktionen existieren nur die Grenzen im Code.
 
 ## Begriffe
 
@@ -56,6 +56,12 @@ Repository besitzt ein Backend und eigene Packaging-Einstellungen. Die Config
 enthält absichtlich keine S3-Zugangsdaten; dafür soll die AWS Credential Chain
 verwendet werden.
 
+Relative Pfade lokaler Repositories werden relativ zum Speicherort der
+Konfigurationsdatei aufgelöst, nicht relativ zum jeweiligen Aufrufverzeichnis.
+Nach `repository init` enthält die Destination eine unveränderlich geschriebene
+`repository.json`. `repository check` prüft Schema, Identität und vorhandene
+Object Keys.
+
 ```yaml
 working_dir: ./.goarchive-work
 default_repository: local-main
@@ -79,10 +85,12 @@ repositories:
       region: eu-central-1
 ```
 
-`part_size` soll später unabhängige Archive-Parts begrenzen. Unabhängige Parts
-sind gegenüber gesplitteten ZIP-Dateien vorzuziehen: Ein Restore einzelner
-Dateien muss dann nicht das gesamte Archiv herunterladen. Eine einzelne Datei,
-die größer als das Limit ist, erhält einen eigenen Part.
+`part_size` gruppiert Dateien nach ihrer unkomprimierten Gesamtgröße in
+unabhängige Archive-Parts. Die tatsächliche komprimierte ZIP-Größe kann davon
+abweichen. Unabhängige Parts sind gegenüber gesplitteten ZIP-Dateien
+vorzuziehen: Ein Restore einzelner Dateien muss dann nicht das gesamte Archiv
+herunterladen. Eine einzelne Datei, die größer als das Limit ist, erhält einen
+eigenen Part.
 
 ## Geplantes Repository-Layout
 
@@ -106,6 +114,14 @@ unter ihrer endgültigen Archiv-ID geschrieben; `manifest.json` wird zuletzt
 publiziert. Ein Archiv gilt nur dann als vollständig, wenn sein Manifest
 vorhanden und gültig ist. So entsteht ohne serverseitige Transaktion ein
 einfaches Commit-Protokoll.
+
+Der lokale Object Store ist bereits implementiert. Neue Objekte werden in eine
+temporäre Datei im Zielverzeichnis gestreamt, gleichzeitig mit SHA-256 gehasht,
+auf erwartete Größe und Prüfsumme geprüft und synchronisiert. Erst danach wird
+die Datei atomar veröffentlicht. Bestehende Object Keys werden nie
+überschrieben. Unsichere Keys mit absoluten Pfaden oder `..`, Symlinks innerhalb
+des Repository-Baums und nach einem Abbruch liegengebliebene Temp-Objekte führen
+bei der Prüfung zu einem Fehler.
 
 ## Manifest
 
@@ -175,6 +191,16 @@ ein geshardetes/streambares Manifest möglich, ohne alte Manifeste zu ändern.
 6. Vollständiges Manifest validieren und zuletzt veröffentlichen.
 7. Temporäre Daten nur nach erfolgreichem Commit entfernen.
 
+Dieser Ablauf ist für lokale ZIP-Archive implementiert. Quellen werden vor dem
+Schreiben vollständig inventarisiert. Überlappende Quellen, spezielle Dateien
+wie Sockets sowie Quellen, die das Ziel-Repository enthalten oder darin liegen,
+werden abgelehnt. Reguläre Dateien werden genau einem ZIP-Part zugeordnet;
+Verzeichnisse und Symlinks werden im Manifest beschrieben. Ändert sich Größe
+oder Änderungszeit einer Datei zwischen Inventarisierung und Streaming, bricht
+der Vorgang ab. Erst nach allen erfolgreich gespeicherten Parts wird
+`manifest.json` veröffentlicht. `archive list` ignoriert damit unvollständige
+Versuche ohne Manifest.
+
 Ein späterer Resume-Modus kann bereits vorhandene, checksum-identische
 Artifacts wiederverwenden. Der erste Stand sollte lieber vollständig und
 deterministisch neu starten.
@@ -226,8 +252,8 @@ liefern, statt pauschal jedes Legacy-Format zu ersetzen.
 ## Empfohlene Umsetzungsschritte
 
 1. ~~Lokalen Scanner und `inspect stats/formats` implementieren.~~
-2. Lokales Repository mit `repository.json` initialisieren und prüfen.
-3. ZIP-Packager, Manifest-Erzeugung und `archive create` lokal implementieren.
+2. ~~Lokales Repository mit `repository.json` initialisieren und prüfen.~~
+3. ~~ZIP-Packager, Manifest-Erzeugung und `archive create/list` lokal implementieren.~~
 4. Lokales `verify` und sicheres `restore` implementieren.
 5. Integrationstests für Abbruch, beschädigte Parts und Path Traversal ergänzen.
 6. S3-Adapter mit Multipart-Upload, Retry und Resume hinzufügen.

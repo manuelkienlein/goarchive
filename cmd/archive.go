@@ -32,7 +32,7 @@ func newArchiveCreateCmd(service app.ArchiveService, current func() appconfig.Co
 		Short: "Create an archive from files and directories",
 		Args:  cobra.MinimumNArgs(1),
 		RunE: func(cmd *cobra.Command, paths []string) error {
-			repository, _, err := current().ResolveRepository("")
+			repository, err := archiveRepository(current())
 			if err != nil {
 				return err
 			}
@@ -41,15 +41,25 @@ func newArchiveCreateCmd(service app.ArchiveService, current func() appconfig.Co
 			}
 
 			created, err := service.Create(cmd.Context(), app.CreateArchiveRequest{
-				Repository: repository,
-				Name:       name,
-				Paths:      paths,
+				Repository:  repository,
+				Name:        name,
+				Paths:       paths,
+				ToolVersion: Version,
 			})
 			if err != nil {
 				return fmt.Errorf("create archive: %w", err)
 			}
 
-			_, err = fmt.Fprintf(cmd.OutOrStdout(), "Created archive %s in repository %s.\n", created.ArchiveID, repository)
+			_, err = fmt.Fprintf(
+				cmd.OutOrStdout(),
+				"Created archive %s in repository %s.\nfiles: %d\nbytes: %d (%s)\nartifacts: %d\n",
+				created.ArchiveID,
+				repository.Name,
+				created.Statistics.Files,
+				created.Statistics.Bytes,
+				humanBytes(created.Statistics.Bytes),
+				len(created.Artifacts),
+			)
 			return err
 		},
 	}
@@ -63,7 +73,7 @@ func newArchiveListCmd(service app.ArchiveService, current func() appconfig.Conf
 		Short: "List archives in a repository",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			repository, _, err := current().ResolveRepository("")
+			repository, err := archiveRepository(current())
 			if err != nil {
 				return err
 			}
@@ -80,11 +90,20 @@ func newArchiveListCmd(service app.ArchiveService, current func() appconfig.Conf
 			})
 
 			writer := tabwriter.NewWriter(cmd.OutOrStdout(), 0, 4, 2, ' ', 0)
-			if _, err := fmt.Fprintln(writer, "ARCHIVE ID\tCREATED\tFILES\tBYTES"); err != nil {
+			if _, err := fmt.Fprintln(writer, "ARCHIVE ID\tNAME\tCREATED\tFILES\tBYTES\tSIZE"); err != nil {
 				return err
 			}
 			for _, archive := range archives {
-				if _, err := fmt.Fprintf(writer, "%s\t%s\t%d\t%d\n", archive.ArchiveID, archive.CreatedAt.Format("2006-01-02T15:04:05Z07:00"), archive.Statistics.Files, archive.Statistics.Bytes); err != nil {
+				if _, err := fmt.Fprintf(
+					writer,
+					"%s\t%s\t%s\t%d\t%d\t%s\n",
+					archive.ArchiveID,
+					archive.Name,
+					archive.CreatedAt.Format("2006-01-02T15:04:05Z07:00"),
+					archive.Statistics.Files,
+					archive.Statistics.Bytes,
+					humanBytes(archive.Statistics.Bytes),
+				); err != nil {
 					return err
 				}
 			}
@@ -99,7 +118,7 @@ func newArchiveVerifyCmd(service app.ArchiveService, current func() appconfig.Co
 		Short: "Verify archive artifacts and checksums",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			repository, _, err := current().ResolveRepository("")
+			repository, err := archiveRepository(current())
 			if err != nil {
 				return err
 			}
@@ -118,4 +137,24 @@ func newArchiveVerifyCmd(service app.ArchiveService, current func() appconfig.Co
 
 func pendingFeature(name string) error {
 	return fmt.Errorf("%s: %w", name, app.ErrNotImplemented)
+}
+
+func archiveRepository(cfg appconfig.Config) (app.ArchiveRepository, error) {
+	name, configured, err := cfg.ResolveRepository("")
+	if err != nil {
+		return app.ArchiveRepository{}, err
+	}
+	request, err := repositoryRequest(cfg, name)
+	if err != nil {
+		return app.ArchiveRepository{}, err
+	}
+	return app.ArchiveRepository{
+		Name:             request.Name,
+		Backend:          request.Backend,
+		Location:         request.Location,
+		Format:           configured.Archive.Format,
+		Compression:      configured.Archive.Compression,
+		CompressionLevel: configured.Archive.Level,
+		PartSize:         configured.Archive.PartSize,
+	}, nil
 }

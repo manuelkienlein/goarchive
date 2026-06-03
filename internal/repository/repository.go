@@ -4,7 +4,10 @@ package repository
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"io"
+	"strings"
 	"time"
 )
 
@@ -19,6 +22,22 @@ type Metadata struct {
 	CreatedAt     time.Time `json:"created_at"`
 }
 
+func (m Metadata) Validate() error {
+	if m.SchemaVersion != CurrentMetadataVersion {
+		return fmt.Errorf("unsupported schema_version %d", m.SchemaVersion)
+	}
+	if strings.TrimSpace(m.ID) == "" {
+		return errors.New("id must not be empty")
+	}
+	if strings.TrimSpace(m.Name) == "" {
+		return errors.New("name must not be empty")
+	}
+	if m.CreatedAt.IsZero() {
+		return errors.New("created_at must not be empty")
+	}
+	return nil
+}
+
 type ObjectInfo struct {
 	Key        string
 	Size       int64
@@ -27,8 +46,9 @@ type ObjectInfo struct {
 }
 
 type PutObject struct {
-	Key         string
-	Body        io.Reader
+	Key  string
+	Body io.Reader
+	// Size must match the streamed byte count. A negative value means unknown.
 	Size        int64
 	ContentType string
 	Checksums   map[string]string
