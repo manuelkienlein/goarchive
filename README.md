@@ -13,6 +13,7 @@ BMP nach PNG.
 - [Dokumentationsübersicht](docs/README.md)
 - [Getting Started](docs/getting-started.md)
 - [Konfiguration](docs/configuration.md)
+- [Hetzner Object Storage](docs/hetzner-object-storage.md)
 - [CLI-Referenz](docs/cli-reference.md)
 - [Modernisierungsplanung](docs/modernization.md)
 - [Repository- und Archivformat](docs/storage-format.md)

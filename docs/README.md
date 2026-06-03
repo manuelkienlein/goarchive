@@ -11,6 +11,8 @@ ergänzt werden können.
 - [Getting Started](getting-started.md) führt vom Build bis zum ersten Restore.
 - [Konfiguration](configuration.md) erklärt Suchpfade, Prioritäten und alle
   Einstellungen.
+- [Hetzner Object Storage](hetzner-object-storage.md) führt durch Bucket,
+  Credentials, S3-Konfiguration und einen vollständigen Smoke-Test.
 - [CLI-Referenz](cli-reference.md) beschreibt die verfügbaren Kommandos und
   Optionen.
 - [Modernisierungsplanung](modernization.md) erklärt Policies, Empfehlungen und
