@@ -63,6 +63,20 @@ Die geladene Konfiguration und die verfügbaren Repositories lassen sich prüfen
 ./bin/goarchive repository show local-main
 ```
 
+Alternativ kann die erste Konfiguration vollständig über die CLI erzeugt und
+das lokale Repository sofort initialisiert werden. Wenn noch keine
+`.goarchive.yaml` existiert, wird sie im aktuellen Verzeichnis angelegt und das
+erste Repository automatisch als Standard gesetzt:
+
+```bash
+./bin/goarchive repository add local-main \
+  --path ./archives \
+  --description "Lokales Testarchiv" \
+  --init
+```
+
+Bei dieser Variante ist der folgende Initialisierungsschritt bereits erledigt.
+
 ## 3. Repository initialisieren
 
 ```bash

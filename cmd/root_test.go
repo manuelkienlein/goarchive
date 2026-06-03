@@ -105,6 +105,95 @@ func TestRepositoryInitAndCheckCommands(t *testing.T) {
 	}
 }
 
+func TestRepositoryConfigurationCommands(t *testing.T) {
+	base := t.TempDir()
+	t.Chdir(base)
+
+	var addOut, addErr bytes.Buffer
+	root := NewRootCmd(&addOut, &addErr)
+	root.SetArgs([]string{"repository", "add", "local-main", "--path", "./repository", "--init"})
+	if err := root.Execute(); err != nil {
+		t.Fatalf("repository add error = %v; stderr = %q", err, addErr.String())
+	}
+	for _, want := range []string{"Added repository local-main", "default: true", "initialized: true"} {
+		if !strings.Contains(addOut.String(), want) {
+			t.Errorf("add output %q does not contain %q", addOut.String(), want)
+		}
+	}
+	configFile := filepath.Join(base, ".goarchive.yaml")
+	if _, err := os.Stat(filepath.Join(base, "repository", "repository.json")); err != nil {
+		t.Fatal(err)
+	}
+
+	root = NewRootCmd(&bytes.Buffer{}, &bytes.Buffer{})
+	root.SetArgs([]string{"repository", "add", "secondary", "--path", "./secondary", "--config", configFile})
+	if err := root.Execute(); err != nil {
+		t.Fatal(err)
+	}
+	var defaultOut bytes.Buffer
+	root = NewRootCmd(&defaultOut, &bytes.Buffer{})
+	root.SetArgs([]string{"repository", "default", "secondary", "--config", configFile})
+	if err := root.Execute(); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(defaultOut.String(), "Set default repository to secondary") {
+		t.Errorf("default output = %q", defaultOut.String())
+	}
+
+	var removeOut bytes.Buffer
+	root = NewRootCmd(&removeOut, &bytes.Buffer{})
+	root.SetArgs([]string{"repository", "remove", "secondary", "--unset-default", "--config", configFile})
+	if err := root.Execute(); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(removeOut.String(), "Stored data was not deleted") {
+		t.Errorf("remove output = %q", removeOut.String())
+	}
+	loaded, err := os.ReadFile(configFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(loaded), "secondary:") {
+		t.Errorf("secondary repository is still configured:\n%s", loaded)
+	}
+}
+
+func TestRepositoryDeleteRequiresConfirmation(t *testing.T) {
+	base := t.TempDir()
+	configFile := filepath.Join(base, "config.yaml")
+	contents := []byte("default_repository: local-main\nrepositories:\n  local-main:\n    backend: local\n    local:\n      path: ./repository\n")
+	if err := os.WriteFile(configFile, contents, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	root := NewRootCmd(&bytes.Buffer{}, &bytes.Buffer{})
+	root.SetArgs([]string{"repository", "init", "--config", configFile})
+	if err := root.Execute(); err != nil {
+		t.Fatal(err)
+	}
+
+	root = NewRootCmd(&bytes.Buffer{}, &bytes.Buffer{})
+	root.SetArgs([]string{"repository", "delete", "local-main", "--config", configFile})
+	if err := root.Execute(); err == nil || !strings.Contains(err.Error(), "--yes") {
+		t.Fatalf("repository delete error = %v, want confirmation error", err)
+	}
+	if _, err := os.Stat(filepath.Join(base, "repository", "repository.json")); err != nil {
+		t.Fatal("repository was deleted without confirmation")
+	}
+
+	var deleteOut bytes.Buffer
+	root = NewRootCmd(&deleteOut, &bytes.Buffer{})
+	root.SetArgs([]string{"repository", "delete", "local-main", "--yes", "--config", configFile})
+	if err := root.Execute(); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(deleteOut.String(), "Configuration was retained") {
+		t.Errorf("delete output = %q", deleteOut.String())
+	}
+	if _, err := os.Stat(filepath.Join(base, "repository")); !os.IsNotExist(err) {
+		t.Errorf("repository directory still exists: %v", err)
+	}
+}
+
 func TestArchiveCreateDelegatesToService(t *testing.T) {
 	configFile := filepath.Join(t.TempDir(), "config.yaml")
 	contents := []byte("default_repository: local-main\nrepositories:\n  local-main:\n    backend: local\n    local:\n      path: ./archives\n")
@@ -200,6 +289,21 @@ func TestArchiveCreateAndListCommandsUseLocalService(t *testing.T) {
 	if err != nil || string(restored) != "payload" {
 		t.Errorf("restored file = %q, error = %v", restored, err)
 	}
+
+	root = NewRootCmd(&bytes.Buffer{}, &bytes.Buffer{})
+	root.SetArgs([]string{"archive", "delete", archiveID, "--config", configFile})
+	if err := root.Execute(); err == nil || !strings.Contains(err.Error(), "--yes") {
+		t.Fatalf("archive delete error = %v, want confirmation error", err)
+	}
+	var deleteOut bytes.Buffer
+	root = NewRootCmd(&deleteOut, &bytes.Buffer{})
+	root.SetArgs([]string{"archive", "delete", archiveID, "--yes", "--config", configFile})
+	if err := root.Execute(); err != nil {
+		t.Fatalf("archive delete error = %v", err)
+	}
+	if !strings.Contains(deleteOut.String(), "Deleted archive") {
+		t.Errorf("archive delete output = %q", deleteOut.String())
+	}
 }
 
 func TestInspectStatsCommandUsesLocalService(t *testing.T) {
@@ -245,6 +349,21 @@ func TestHumanBytes(t *testing.T) {
 	}
 }
 
+func TestPathContains(t *testing.T) {
+	root := t.TempDir()
+	inside := filepath.Join(root, "nested", "config.yaml")
+	outside := filepath.Join(filepath.Dir(root), "outside.yaml")
+
+	contained, err := pathContains(root, inside)
+	if err != nil || !contained {
+		t.Errorf("pathContains(inside) = %t, %v", contained, err)
+	}
+	contained, err = pathContains(root, outside)
+	if err != nil || contained {
+		t.Errorf("pathContains(outside) = %t, %v", contained, err)
+	}
+}
+
 func TestVersionCommand(t *testing.T) {
 	var stdout, stderr bytes.Buffer
 	root := NewRootCmd(&stdout, &stderr)
@@ -266,6 +385,10 @@ type fakeArchiveService struct {
 func (f *fakeArchiveService) Create(_ context.Context, request app.CreateArchiveRequest) (manifest.Manifest, error) {
 	f.createRequest = request
 	return manifest.Manifest{ArchiveID: "archive-123", CreatedAt: time.Now()}, nil
+}
+
+func (*fakeArchiveService) Delete(context.Context, app.DeleteArchiveRequest) (app.DeleteArchiveResult, error) {
+	return app.DeleteArchiveResult{}, nil
 }
 
 func (*fakeArchiveService) List(context.Context, app.ArchiveRepository) ([]manifest.Manifest, error) {

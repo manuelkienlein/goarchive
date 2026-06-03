@@ -193,6 +193,44 @@ func TestServiceVerifyDetectsTamperedArtifact(t *testing.T) {
 	}
 }
 
+func TestServiceDeleteLocalArchive(t *testing.T) {
+	base := t.TempDir()
+	repositoryRoot := filepath.Join(base, "repository")
+	target := initializeArchiveRepository(t, repositoryRoot)
+	source := filepath.Join(base, "source")
+	writeArchiveTestFile(t, filepath.Join(source, "one.txt"), []byte("first"))
+	writeArchiveTestFile(t, filepath.Join(source, "two.txt"), []byte("second"))
+
+	service := NewService()
+	created, err := service.Create(context.Background(), app.CreateArchiveRequest{
+		Repository: target,
+		Paths:      []string{source},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	deleted, err := service.Delete(context.Background(), app.DeleteArchiveRequest{
+		Repository: target,
+		ArchiveID:  created.ArchiveID,
+	})
+	if err != nil {
+		t.Fatalf("Delete() error = %v", err)
+	}
+	if deleted.Artifacts != int64(len(created.Artifacts)) || deleted.ArtifactBytes == 0 {
+		t.Errorf("Delete() result = %#v", deleted)
+	}
+	archives, err := service.List(context.Background(), target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(archives) != 0 {
+		t.Errorf("List() after delete = %#v", archives)
+	}
+	if _, err := os.Stat(filepath.Join(repositoryRoot, "repository.json")); err != nil {
+		t.Errorf("repository metadata was deleted: %v", err)
+	}
+}
+
 func TestServiceVerifyUsesManifestArtifactLocation(t *testing.T) {
 	base := t.TempDir()
 	repositoryRoot := filepath.Join(base, "repository")

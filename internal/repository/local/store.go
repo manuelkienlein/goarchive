@@ -163,6 +163,35 @@ func (s *Store) Open(ctx context.Context, key string) (io.ReadCloser, repository
 	return file, repository.ObjectInfo{Key: key, Size: info.Size(), ModifiedAt: info.ModTime()}, nil
 }
 
+// Delete removes exactly one regular object and prunes empty directories below
+// the repository root. It never follows symlinks or removes the root itself.
+func (s *Store) Delete(ctx context.Context, key string) error {
+	target, err := s.pathForKey(key)
+	if err != nil {
+		return err
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if err := s.rejectSymlinks(target, true); err != nil {
+		return err
+	}
+	info, err := os.Lstat(target)
+	if err != nil {
+		return fmt.Errorf("inspect object %q: %w", key, err)
+	}
+	if !info.Mode().IsRegular() {
+		return fmt.Errorf("object %q is not a regular file", key)
+	}
+	if err := os.Remove(target); err != nil {
+		return fmt.Errorf("delete object %q: %w", key, err)
+	}
+	if err := s.pruneEmptyDirectories(filepath.Dir(target)); err != nil {
+		return fmt.Errorf("prune directories after deleting object %q: %w", key, err)
+	}
+	return nil
+}
+
 func (s *Store) List(ctx context.Context, prefix string) ([]repository.ObjectInfo, error) {
 	if prefix != "" {
 		prefix = strings.TrimSuffix(prefix, "/")
@@ -272,6 +301,32 @@ func (s *Store) rejectSymlinks(target string, includeTarget bool) error {
 		if info.Mode()&os.ModeSymlink != 0 {
 			return fmt.Errorf("repository path %q contains a symlink", current)
 		}
+	}
+	return nil
+}
+
+func (s *Store) pruneEmptyDirectories(directory string) error {
+	current := filepath.Clean(directory)
+	for current != s.root {
+		relative, err := filepath.Rel(s.root, current)
+		if err != nil || relative == ".." || strings.HasPrefix(relative, ".."+string(filepath.Separator)) {
+			return fmt.Errorf("directory %q escapes repository root", current)
+		}
+		entries, err := os.ReadDir(current)
+		if errors.Is(err, os.ErrNotExist) {
+			current = filepath.Dir(current)
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		if len(entries) != 0 {
+			return nil
+		}
+		if err := os.Remove(current); err != nil {
+			return err
+		}
+		current = filepath.Dir(current)
 	}
 	return nil
 }

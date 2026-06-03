@@ -22,7 +22,9 @@ nicht implementiert.
 go run . --help
 go run . version
 go run . config
+go run . repository add local-main --path ./archives --init
 go run . repository list
+go run . repository default local-main
 go run . repository show local-main
 go run . repository init local-main
 go run . repository check local-main
@@ -30,6 +32,7 @@ go run . archive create ./photos ./documents --name first-backup
 go run . archive list
 go run . archive verify <archive-id>
 go run . archive verify <archive-id> --artifacts-only
+go run . archive delete <archive-id> --yes
 go run . restore <archive-id> --target ./restored
 go run . inspect stats ./photos
 go run . inspect stats ./photos --checksums
@@ -59,8 +62,8 @@ Die Priorität ist: Flags, Umgebungsvariablen, Konfigurationsdatei, Standardwert
 
 ```text
 goarchive
-├── repository init|check|list|show
-├── archive create|list|verify
+├── repository add|remove|default|init|check|list|show|delete
+├── archive create|list|verify|delete
 ├── restore
 ├── inspect stats|formats
 ├── modernize plan|run
@@ -68,10 +71,15 @@ goarchive
 └── version
 ```
 
-`repository init/check/list/show`, `archive create/list/verify`, `restore`,
-`config`, `version` sowie `inspect stats/formats` funktionieren bereits.
-`repository init`
-initialisiert eine konfigurierte lokale Destination mit einer versionierten
+`repository add/remove/default/init/check/list/show/delete`,
+`archive create/list/verify/delete`, `restore`, `config`, `version` sowie
+`inspect stats/formats` funktionieren bereits. `repository add` pflegt die
+YAML-Konfiguration und kann mit `--init` eine neue lokale Destination direkt
+initialisieren. `repository default` beziehungsweise das Alias `repository use`
+speichert die Standardauswahl. `repository remove` entfernt nur die
+Konfiguration, während `repository delete` nach expliziter Bestätigung die
+physischen lokalen Daten löscht. `repository init` initialisiert eine bereits
+konfigurierte lokale Destination mit einer versionierten
 `repository.json`. `repository check` validiert Identität, Metadaten und das
 lokale Object-Layout. Relative Repository-Pfade werden relativ zur Config-Datei
 aufgelöst.
@@ -87,6 +95,10 @@ Manifest.
 gespeicherten ZIP-Parts und anschließend ZIP-Struktur, CRC sowie SHA-256 jeder
 Originaldatei. `--artifacts-only` beschränkt die Prüfung auf Manifest und
 gespeicherte Parts, ohne deren Inhalte zu dekomprimieren.
+
+`archive delete <archive-id> --yes` entfernt genau ein geprüftes Archiv. Das
+Manifest wird zuerst entfernt, damit das Archiv während der anschließenden
+Artifact-Löschung nicht mehr als vollständig veröffentlicht ist.
 
 `restore` validiert standardmäßig das vollständige Archiv, prüft alle
 Datei-Checksums beim Schreiben erneut und veröffentlicht Dateien atomar. Bereits

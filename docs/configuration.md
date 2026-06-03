@@ -134,3 +134,25 @@ werden:
 ```bash
 goarchive config
 ```
+
+## Konfiguration über die CLI ändern
+
+Repository-Einträge und die Standardauswahl können ohne manuelle YAML-Änderung
+verwaltet werden:
+
+```bash
+goarchive repository add workstation --path ./archives --init
+goarchive repository add external --path /Volumes/Archive/goarchive
+goarchive repository default external
+goarchive repository remove workstation
+```
+
+Das Alias `repository use <name>` entspricht `repository default <name>`. Das
+erste hinzugefügte Repository wird automatisch Standard; `--default` erzwingt
+dies auch bei weiteren Einträgen.
+
+Die CLI schreibt die tatsächlich geladene Konfigurationsdatei atomar und erhält
+vorhandene YAML-Kommentare. Wenn noch keine Konfiguration gefunden wurde, legt
+nur `repository add` eine neue `.goarchive.yaml` im aktuellen Verzeichnis an.
+`repository remove` entfernt ausschließlich den Config-Eintrag und löscht keine
+Repository-Daten.

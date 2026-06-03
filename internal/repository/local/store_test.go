@@ -93,6 +93,35 @@ func TestStoreRefusesToOverwriteImmutableObject(t *testing.T) {
 	}
 }
 
+func TestStoreDeleteRemovesObjectAndEmptyDirectories(t *testing.T) {
+	root := t.TempDir()
+	store, err := NewStore(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	key := "archives/2026/08/archive/data/part-0001.zip"
+	if _, err := store.Put(context.Background(), repository.PutObject{
+		Key:  key,
+		Body: strings.NewReader("data"),
+		Size: 4,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := store.Delete(context.Background(), key); err != nil {
+		t.Fatalf("Delete() error = %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(root, "archives")); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("empty object directories were not pruned: %v", err)
+	}
+	if _, err := os.Stat(root); err != nil {
+		t.Errorf("repository root was deleted: %v", err)
+	}
+	if err := store.Delete(context.Background(), key); err == nil {
+		t.Fatal("Delete() succeeded for a missing object")
+	}
+}
+
 func TestStoreRejectsInvalidSizeAndChecksum(t *testing.T) {
 	root := t.TempDir()
 	store, err := NewStore(root)
@@ -161,6 +190,9 @@ func TestStoreRejectsSymlinkEscape(t *testing.T) {
 	}
 	if _, err := store.List(context.Background(), ""); err == nil {
 		t.Fatal("List() accepted repository symlink")
+	}
+	if err := store.Delete(context.Background(), "linked/object.bin"); err == nil || !strings.Contains(err.Error(), "symlink") {
+		t.Fatalf("Delete() error = %v, want symlink error", err)
 	}
 }
 

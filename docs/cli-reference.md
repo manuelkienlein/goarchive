@@ -21,6 +21,39 @@ Exit-Code ungleich null.
 
 ## Repository-Verwaltung
 
+### `repository add <name>`
+
+Fügt der YAML-Konfiguration ein lokales oder zukünftiges S3-Repository hinzu.
+Das erste Repository wird automatisch Standard. Mit `--init` wird ein lokales
+Repository im selben Aufruf initialisiert.
+
+| Option | Standard | Bedeutung |
+| --- | --- | --- |
+| `--backend <local\|s3>` | `local` | Backend auswählen |
+| `--path <pfad>` | keiner | Pflichtpfad für ein lokales Repository |
+| `--bucket <name>` | keiner | Pflichtangabe für ein S3-Repository |
+| `--prefix`, `--region`, `--endpoint` | leer | Weitere S3-Einstellungen |
+| `--description <text>` | leer | Beschreibung |
+| `--format <format>` | `zip` | Archivformat |
+| `--compression <methode>` | `deflate` | `deflate`, `store` oder `none` |
+| `--compression-level <n>` | `6` | Kompressionsstufe |
+| `--part-size <größe>` | `1GiB` | Zielgröße je Part |
+| `--default` | `false` | Als Standard speichern |
+| `--init` | `false` | Lokale Destination direkt initialisieren |
+
+### `repository default [name]`
+
+Ohne Namen wird das aktuell effektive Standard-Repository ausgegeben. Mit
+einem Namen wird die Auswahl in der YAML-Datei gespeichert. Das Alias
+`repository use <name>` ist gleichbedeutend. `--unset` entfernt die persistente
+Standardauswahl.
+
+### `repository remove <name>`
+
+Entfernt einen Repository-Eintrag aus der YAML-Konfiguration, ohne gespeicherte
+Daten anzufassen. Das aktuelle Standard-Repository kann nur nach vorherigem
+Wechsel oder mit `--unset-default` entfernt werden.
+
 ### `repository list`
 
 Listet alle konfigurierten Repositories einschließlich Backend, Ziel und
@@ -42,6 +75,12 @@ reguläres Verzeichnis sein; Symlinks als Repository-Wurzel werden abgelehnt.
 Validiert `repository.json`, die konfigurierte Repository-Identität und das
 lokale Objekt-Layout. Die Ausgabe enthält außerdem Objektanzahl und
 Gesamtgröße.
+
+### `repository delete <name>`
+
+Löscht die initialisierte lokale Destination dauerhaft, behält aber ihren
+Config-Eintrag. Der Befehl verlangt immer `--yes`. Ein Repository mit Archiven
+oder anderen Objekten wird nur mit zusätzlichem `--force` gelöscht.
 
 ## Analyse
 
@@ -96,6 +135,12 @@ und die SHA-256-Prüfsummen jeder Datei.
 | Option | Bedeutung |
 | --- | --- |
 | `--artifacts-only` | Nur Manifest und gespeicherte ZIP-Parts prüfen |
+
+### `archive delete <archive-id>`
+
+Löscht genau ein Archiv aus dem ausgewählten Repository. `--yes` ist als
+explizite Bestätigung verpflichtend. Das Repository selbst und andere Archive
+bleiben erhalten.
 
 ## Wiederherstellung
 

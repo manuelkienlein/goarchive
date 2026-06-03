@@ -155,6 +155,13 @@ Der lokale Object Store veröffentlicht einzelne Objekte atomar und verweigert
 das Überschreiben bestehender Objekte. Archive sind dadurch nach ihrer
 Veröffentlichung unveränderlich.
 
+Eine Löschung ist ein separater, expliziter Workflow. `archive delete` prüft
+zuerst Manifest und Object-Layout und entfernt dann das Manifest als
+Commit-Marker, bevor die referenzierten Parts gelöscht werden. Dadurch erscheint
+das Archiv während der Löschung nicht mehr in `archive list`. Sollte die
+Bereinigung eines Parts fehlschlagen, können nicht veröffentlichte Orphan-Parts
+zurückbleiben; ein späteres Garbage-Collection-Kommando ist dafür vorgesehen.
+
 ## Prüfung und Restore-Sicherheit
 
 Die vollständige Prüfung arbeitet von außen nach innen: zuerst Manifest und
