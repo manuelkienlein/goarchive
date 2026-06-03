@@ -102,6 +102,7 @@ func (m Manifest) Validate() error {
 	}
 
 	seenEntries := make(map[string]struct{}, len(m.Entries))
+	entryTypes := make(map[string]EntryType, len(m.Entries))
 	for index, entry := range m.Entries {
 		if err := validateArchivePath(entry.Path); err != nil {
 			return fmt.Errorf("entries[%d]: %w", index, err)
@@ -110,6 +111,7 @@ func (m Manifest) Validate() error {
 			return fmt.Errorf("entries[%d]: duplicate path %q", index, entry.Path)
 		}
 		seenEntries[entry.Path] = struct{}{}
+		entryTypes[entry.Path] = entry.Type
 		switch entry.Type {
 		case EntryTypeFile:
 			if entry.Size < 0 {
@@ -128,6 +130,13 @@ func (m Manifest) Validate() error {
 			}
 		default:
 			return fmt.Errorf("entries[%d]: unsupported type %q", index, entry.Type)
+		}
+	}
+	for entryPath := range entryTypes {
+		for parent := path.Dir(entryPath); parent != "."; parent = path.Dir(parent) {
+			if entryType, exists := entryTypes[parent]; exists && entryType != EntryTypeDirectory {
+				return fmt.Errorf("entry %q has non-directory parent %q", entryPath, parent)
+			}
 		}
 	}
 

@@ -113,7 +113,8 @@ func newArchiveListCmd(service app.ArchiveService, current func() appconfig.Conf
 }
 
 func newArchiveVerifyCmd(service app.ArchiveService, current func() appconfig.Config) *cobra.Command {
-	return &cobra.Command{
+	var artifactsOnly bool
+	command := &cobra.Command{
 		Use:   "verify <archive-id>",
 		Short: "Verify archive artifacts and checksums",
 		Args:  cobra.ExactArgs(1),
@@ -126,13 +127,30 @@ func newArchiveVerifyCmd(service app.ArchiveService, current func() appconfig.Co
 				return pendingFeature("archive verify")
 			}
 
-			if err := service.Verify(cmd.Context(), repository, args[0]); err != nil {
+			result, err := service.Verify(cmd.Context(), app.VerifyArchiveRequest{
+				Repository:    repository,
+				ArchiveID:     args[0],
+				ArtifactsOnly: artifactsOnly,
+			})
+			if err != nil {
 				return fmt.Errorf("verify archive: %w", err)
 			}
-			_, err = fmt.Fprintf(cmd.OutOrStdout(), "Archive %s is valid.\n", args[0])
+			_, err = fmt.Fprintf(
+				cmd.OutOrStdout(),
+				"Archive %s is valid.\nartifacts: %d\nartifact_bytes: %d (%s)\nfiles: %d\nfile_bytes: %d (%s)\n",
+				args[0],
+				result.Artifacts,
+				result.ArtifactBytes,
+				humanBytes(result.ArtifactBytes),
+				result.Files,
+				result.FileBytes,
+				humanBytes(result.FileBytes),
+			)
 			return err
 		},
 	}
+	command.Flags().BoolVar(&artifactsOnly, "artifacts-only", false, "verify stored ZIP artifacts without reading their file contents")
+	return command
 }
 
 func pendingFeature(name string) error {

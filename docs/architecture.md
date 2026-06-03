@@ -9,9 +9,9 @@ liegen oder später durch S3 beziehungsweise einen S3-kompatiblen Object Store
 bereitgestellt werden.
 
 Noch nicht Teil der aktuellen Implementierung sind S3-Transfers,
-Multipart-Upload, Restore, vollständiges Verify, Video-/Bildkonvertierung,
-repository-weite Deduplizierung, Verschlüsselung und Retention. Für diese
-Funktionen existieren nur die Grenzen im Code.
+Multipart-Upload, Video-/Bildkonvertierung, repository-weite Deduplizierung,
+Verschlüsselung und Retention. Für diese Funktionen existieren nur die Grenzen
+im Code.
 
 ## Begriffe
 
@@ -208,13 +208,23 @@ deterministisch neu starten.
 ## Restore und Sicherheit
 
 - Zielpfade werden erneut normalisiert und gegen Path Traversal geprüft.
-- Bestehende Dateien werden standardmäßig nicht überschrieben.
-- Symlinks werden als Symlinks gespeichert, aber beim Scan nicht verfolgt.
-- Restore schreibt zunächst temporär und benennt die Datei nach erfolgreicher
-  Prüfsumme atomar um.
-- Prüfsummenprüfung ist standardmäßig aktiv.
+- Ein Restore in das Repository oder in einen übergeordneten Pfad des
+  Repositories wird abgelehnt.
+- Bestehende Dateien und Symlinks werden standardmäßig nicht überschrieben.
+- Symlinks werden als Symlinks gespeichert, beim Scan nicht verfolgt und beim
+  Restore erst nach allen Dateien erzeugt.
+- Bereits vorhandene Symlinks in Ziel-Pfadkomponenten werden abgelehnt.
+- Restore schreibt zunächst temporär, prüft Größe, ZIP-CRC und SHA-256 und
+  veröffentlicht die Datei danach atomar.
+- Die vollständige Vorprüfung ist standardmäßig aktiv. `--verify=false`
+  überspringt sie, aber jede restaurierte Datei wird weiterhin geprüft.
 - Archive sind zunächst unveränderlich; Löschung und Retention werden später als
   gesonderte, bewusst destructive Workflows entworfen.
+
+`archive verify` prüft im vollständigen Modus Object-Layout, Artifact-Größe und
+-SHA-256 sowie jede enthaltene Datei gegen Größe, ZIP-CRC und Original-SHA-256.
+Der schnellere Modus `--artifacts-only` liest alle gespeicherten Bytes und prüft
+die Artifact-Checksums, dekomprimiert aber keine Dateien.
 
 ## Analyse und Modernisierung
 
@@ -254,7 +264,7 @@ liefern, statt pauschal jedes Legacy-Format zu ersetzen.
 1. ~~Lokalen Scanner und `inspect stats/formats` implementieren.~~
 2. ~~Lokales Repository mit `repository.json` initialisieren und prüfen.~~
 3. ~~ZIP-Packager, Manifest-Erzeugung und `archive create/list` lokal implementieren.~~
-4. Lokales `verify` und sicheres `restore` implementieren.
+4. ~~Lokales `verify` und sicheres `restore` implementieren.~~
 5. Integrationstests für Abbruch, beschädigte Parts und Path Traversal ergänzen.
 6. S3-Adapter mit Multipart-Upload, Retry und Resume hinzufügen.
 7. Formaterkennung und Policy-System ausbauen.

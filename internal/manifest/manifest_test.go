@@ -77,3 +77,21 @@ func TestManifestRejectsDuplicateEntryPath(t *testing.T) {
 		t.Fatalf("Validate() error = %v, want duplicate path error", err)
 	}
 }
+
+func TestManifestRejectsFileAsParent(t *testing.T) {
+	value := Manifest{
+		SchemaVersion: CurrentSchemaVersion,
+		ArchiveID:     "archive-1",
+		Repository:    "local-main",
+		CreatedAt:     time.Now(),
+		Entries: []Entry{
+			{Path: "parent", Type: EntryTypeFile, Checksums: map[string]string{"sha256": "one"}},
+			{Path: "parent/child", Type: EntryTypeFile, Checksums: map[string]string{"sha256": "two"}},
+		},
+	}
+
+	err := value.Validate()
+	if err == nil || !strings.Contains(err.Error(), "non-directory parent") {
+		t.Fatalf("Validate() error = %v, want hierarchy error", err)
+	}
+}

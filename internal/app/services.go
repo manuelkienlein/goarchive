@@ -63,10 +63,23 @@ type RestoreArchiveRequest struct {
 	Overwrite  bool
 }
 
+type VerifyArchiveRequest struct {
+	Repository    ArchiveRepository
+	ArchiveID     string
+	ArtifactsOnly bool
+}
+
+type VerifyArchiveResult struct {
+	Artifacts     int64
+	ArtifactBytes int64
+	Files         int64
+	FileBytes     int64
+}
+
 type ArchiveService interface {
 	Create(context.Context, CreateArchiveRequest) (manifest.Manifest, error)
 	List(context.Context, ArchiveRepository) ([]manifest.Manifest, error)
-	Verify(context.Context, ArchiveRepository, string) error
+	Verify(context.Context, VerifyArchiveRequest) (VerifyArchiveResult, error)
 	Restore(context.Context, RestoreArchiveRequest) error
 }
 

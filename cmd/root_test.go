@@ -175,6 +175,31 @@ func TestArchiveCreateAndListCommandsUseLocalService(t *testing.T) {
 			t.Errorf("list output %q does not contain %q", listOut.String(), want)
 		}
 	}
+
+	archiveID := strings.Fields(createOut.String())[2]
+	var verifyOut, verifyErr bytes.Buffer
+	root = NewRootCmd(&verifyOut, &verifyErr)
+	root.SetArgs([]string{"archive", "verify", archiveID, "--config", configFile})
+	if err := root.Execute(); err != nil {
+		t.Fatalf("archive verify error = %v; stderr = %q", err, verifyErr.String())
+	}
+	for _, want := range []string{"is valid", "artifacts: 1", "files: 1", "file_bytes: 7"} {
+		if !strings.Contains(verifyOut.String(), want) {
+			t.Errorf("verify output %q does not contain %q", verifyOut.String(), want)
+		}
+	}
+
+	restoreTarget := filepath.Join(base, "restored")
+	var restoreOut, restoreErr bytes.Buffer
+	root = NewRootCmd(&restoreOut, &restoreErr)
+	root.SetArgs([]string{"restore", archiveID, "--target", restoreTarget, "--config", configFile})
+	if err := root.Execute(); err != nil {
+		t.Fatalf("restore error = %v; stderr = %q", err, restoreErr.String())
+	}
+	restored, err := os.ReadFile(filepath.Join(restoreTarget, filepath.Base(source), "file.txt"))
+	if err != nil || string(restored) != "payload" {
+		t.Errorf("restored file = %q, error = %v", restored, err)
+	}
 }
 
 func TestInspectStatsCommandUsesLocalService(t *testing.T) {
@@ -247,8 +272,8 @@ func (*fakeArchiveService) List(context.Context, app.ArchiveRepository) ([]manif
 	return nil, nil
 }
 
-func (*fakeArchiveService) Verify(context.Context, app.ArchiveRepository, string) error {
-	return nil
+func (*fakeArchiveService) Verify(context.Context, app.VerifyArchiveRequest) (app.VerifyArchiveResult, error) {
+	return app.VerifyArchiveResult{}, nil
 }
 
 func (*fakeArchiveService) Restore(context.Context, app.RestoreArchiveRequest) error {
