@@ -25,17 +25,22 @@ BMP nach PNG.
 go run . --help
 go run . version
 go run . config
+go run . repository add
 go run . repository add local-main --path ./archives --init
 go run . repository add s3-cold --backend s3 --bucket my-archive-bucket --prefix goarchive --init
 go run . repository list
 go run . repository default local-main
 go run . repository show local-main
 go run . repository check local-main
+go run . archive create
 go run . archive create ./photos ./documents --name first-backup
 go run . archive list
+go run . archive verify
 go run . archive verify <archive-id>
 go run . archive verify <archive-id> --artifacts-only
+go run . archive delete
 go run . archive delete <archive-id> --yes
+go run . restore
 go run . restore <archive-id> --target ./restored
 go run . inspect stats ./photos
 go run . inspect stats ./photos --checksums
@@ -62,6 +67,17 @@ go run . repository list --repository s3-cold
 ```
 
 Die Priorität ist: Flags, Umgebungsvariablen, Konfigurationsdatei, Standardwerte.
+
+Wird `repository add` ohne Namen in einem Terminal gestartet, führt ein
+interaktiver Wizard durch lokale, AWS-S3-, Hetzner- und benutzerdefinierte
+S3-Konfigurationen. Auch `archive create`, `archive verify`, `archive delete`
+und `restore` bieten ohne Positionsargumente geführte Abläufe mit Repository-,
+Datei- oder Archivauswahl. Die vollständig flag-basierte Form bleibt für
+Skripte unverändert. Längere Scan-, Formaterkennungs-, Hashing-,
+Modernisierungs-, Archiv-, Verify-, Restore- und S3-Operationen zeigen in
+interaktiven Terminals Status, Fortschritt, Übertragungsrate und – soweit
+berechenbar – ETA auf Standardfehler; die eigentliche Ergebnisausgabe auf
+Standardausgabe bleibt dadurch weiter pipe-fähig.
 
 ## Vorbereiteter Command-Baum
 

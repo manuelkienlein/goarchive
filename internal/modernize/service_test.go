@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"GoArchive/internal/app"
+	internalprogress "GoArchive/internal/progress"
 
 	"golang.org/x/image/bmp"
 )
@@ -99,17 +100,51 @@ func TestExecuteConvertsBMPToValidatedPNGWithProvenance(t *testing.T) {
 	service := New()
 	service.now = func() time.Time { return time.Date(2026, 8, 26, 10, 0, 0, 0, time.UTC) }
 	target := filepath.Join(workspace, "modernized")
+	progressEvents := make(map[internalprogress.Phase]internalprogress.Event)
+	var conversionDetails []string
 	result, err := service.Execute(context.Background(), app.ModernizeRequest{
 		Paths:         []string{source},
 		TargetDir:     target,
 		ToolVersion:   "test-version",
 		KeepOriginals: true,
+		Progress: internalprogress.ReporterFunc(func(event internalprogress.Event) {
+			progressEvents[event.Phase] = event
+			if event.Phase == internalprogress.PhaseConvert && event.Detail != "" {
+				conversionDetails = append(conversionDetails, event.Detail)
+			}
+		}),
 	})
 	if err != nil {
 		t.Fatalf("Execute() error = %v", err)
 	}
 	if result.Converted != 1 || result.Skipped != 1 || result.InputBytes != int64(len(originalBytes)) || result.OutputBytes == 0 {
 		t.Errorf("Execute() result = %#v", result)
+	}
+	for phase, want := range map[internalprogress.Phase]int64{
+		internalprogress.PhaseScan:    4,
+		internalprogress.PhaseDetect:  2,
+		internalprogress.PhaseConvert: int64(len(originalBytes)),
+		internalprogress.PhasePublish: 1,
+	} {
+		event := progressEvents[phase]
+		if !event.Done || event.Current != want {
+			t.Errorf("%s progress = %#v, want current=%d and done", phase, event, want)
+		}
+	}
+	if event := progressEvents[internalprogress.PhaseConvert]; event.Total != int64(len(originalBytes)) {
+		t.Errorf("conversion progress total = %d, want %d", event.Total, len(originalBytes))
+	}
+	for _, want := range []string{"hashing source:", "converting:", "validating:", "rechecking source:", "hashing output:", "publishing:"} {
+		found := false
+		for _, detail := range conversionDetails {
+			if strings.HasPrefix(detail, want) {
+				found = true
+				break
+			}
+		}
+		if !found {
+			t.Errorf("conversion details %#v do not contain %q", conversionDetails, want)
+		}
 	}
 
 	outputPath := filepath.Join(target, "photos", "nested", "legacy.png")

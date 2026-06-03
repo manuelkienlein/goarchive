@@ -14,6 +14,7 @@ import (
 
 	"GoArchive/internal/inspection"
 	"GoArchive/internal/manifest"
+	"GoArchive/internal/progress"
 )
 
 type inventory struct {
@@ -38,12 +39,13 @@ type sourceRoot struct {
 	prefix       string
 }
 
-func inventorySources(ctx context.Context, inputs []string, repositoryRoot string) (inventory, error) {
+func inventorySources(ctx context.Context, inputs []string, repositoryRoot string, reporter progress.Reporter) (inventory, error) {
 	roots, err := normalizeSources(inputs, repositoryRoot)
 	if err != nil {
 		return inventory{}, err
 	}
 	result := inventory{}
+	tracker := progress.NewTracker(reporter, progress.PhaseInventory, "source files", 0)
 	seenArchivePaths := make(map[string]struct{})
 
 	for _, root := range roots {
@@ -52,6 +54,7 @@ func inventorySources(ctx context.Context, inputs []string, repositoryRoot strin
 			if walkErr != nil {
 				return walkErr
 			}
+			tracker.Add(1)
 			if err := ctx.Err(); err != nil {
 				return err
 			}
@@ -120,6 +123,7 @@ func inventorySources(ctx context.Context, inputs []string, repositoryRoot strin
 			return inventory{}, fmt.Errorf("inventory source %q: %w", root.localPath, err)
 		}
 	}
+	tracker.Done()
 	return result, nil
 }
 

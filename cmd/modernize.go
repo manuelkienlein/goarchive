@@ -9,19 +9,19 @@ import (
 	"github.com/spf13/cobra"
 )
 
-func newModernizeCmd(service app.ModernizationService) *cobra.Command {
+func newModernizeCmd(service app.ModernizationService, ui *uiOptions) *cobra.Command {
 	command := &cobra.Command{
 		Use:   "modernize",
 		Short: "Plan or run file-format modernization",
 	}
 	command.AddCommand(
-		newModernizePlanCmd(service),
-		newModernizeRunCmd(service),
+		newModernizePlanCmd(service, ui),
+		newModernizeRunCmd(service, ui),
 	)
 	return command
 }
 
-func newModernizePlanCmd(service app.ModernizationService) *cobra.Command {
+func newModernizePlanCmd(service app.ModernizationService, ui *uiOptions) *cobra.Command {
 	request := app.ModernizeRequest{DryRun: true, KeepOriginals: true}
 	command := &cobra.Command{
 		Use:   "plan <path>...",
@@ -32,7 +32,11 @@ func newModernizePlanCmd(service app.ModernizationService) *cobra.Command {
 				return pendingFeature("modernize plan")
 			}
 			request.Paths = paths
-			plan, err := service.Plan(cmd.Context(), request)
+			progressRun := startProgress(cmd, ui)
+			defer progressRun.Stop()
+			request.Progress = progressRun.Reporter()
+			plan, err := service.Plan(progressRun.Context(), request)
+			progressRun.Stop()
 			if err != nil {
 				return fmt.Errorf("plan modernization: %w", err)
 			}
@@ -84,7 +88,7 @@ func newModernizePlanCmd(service app.ModernizationService) *cobra.Command {
 	return command
 }
 
-func newModernizeRunCmd(service app.ModernizationService) *cobra.Command {
+func newModernizeRunCmd(service app.ModernizationService, ui *uiOptions) *cobra.Command {
 	request := app.ModernizeRequest{KeepOriginals: true, ToolVersion: Version}
 	command := &cobra.Command{
 		Use:   "run <path>...",
@@ -98,7 +102,11 @@ func newModernizeRunCmd(service app.ModernizationService) *cobra.Command {
 				return fmt.Errorf("--target is required")
 			}
 			request.Paths = paths
-			result, err := service.Execute(cmd.Context(), request)
+			progressRun := startProgress(cmd, ui)
+			defer progressRun.Stop()
+			request.Progress = progressRun.Reporter()
+			result, err := service.Execute(progressRun.Context(), request)
+			progressRun.Stop()
 			if err != nil {
 				return fmt.Errorf("run modernization: %w", err)
 			}

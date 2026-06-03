@@ -105,6 +105,7 @@ func (service *Service) Plan(ctx context.Context, request app.ModernizeRequest) 
 	groups, err := service.inspector.Formats(ctx, app.InspectRequest{
 		Paths:          request.Paths,
 		FollowSymlinks: request.FollowSymlinks,
+		Progress:       request.Progress,
 	})
 	if err != nil {
 		return app.ModernizePlan{}, err

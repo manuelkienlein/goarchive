@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"GoArchive/internal/app"
+	"GoArchive/internal/progress"
 	"GoArchive/internal/repository"
 )
 
@@ -36,6 +37,7 @@ func openRequestStore(ctx context.Context, request app.RepositoryRequest) (repos
 		Endpoint:   request.S3.Endpoint,
 		PathStyle:  request.S3.PathStyle,
 		WorkingDir: request.WorkingDir,
+		Progress:   request.Progress,
 	})
 }
 
@@ -127,6 +129,7 @@ func (service *Service) Delete(ctx context.Context, request app.DeleteRepository
 	if err != nil {
 		return app.RepositoryStatus{}, err
 	}
+	tracker := progress.NewTracker(request.Repository.Progress, progress.PhaseDelete, request.Repository.Name, int64(len(objects)))
 	for _, object := range objects {
 		if object.Key == metadataKey {
 			continue
@@ -134,10 +137,13 @@ func (service *Service) Delete(ctx context.Context, request app.DeleteRepository
 		if err := store.Delete(ctx, object.Key); err != nil {
 			return app.RepositoryStatus{}, err
 		}
+		tracker.Add(1)
 	}
 	if err := store.Delete(ctx, metadataKey); err != nil {
 		return app.RepositoryStatus{}, err
 	}
+	tracker.Add(1)
+	tracker.Done()
 	return status, nil
 }
 

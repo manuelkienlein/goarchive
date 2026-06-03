@@ -18,6 +18,7 @@ import (
 	"strings"
 	"time"
 
+	"GoArchive/internal/progress"
 	"GoArchive/internal/repository"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -46,6 +47,7 @@ type Config struct {
 	Endpoint   string
 	PathStyle  bool
 	WorkingDir string
+	Progress   progress.Reporter
 }
 
 type client interface {
@@ -76,6 +78,7 @@ type Store struct {
 	prefix     string
 	workingDir string
 	options    options
+	progress   progress.Reporter
 }
 
 func New(ctx context.Context, cfg Config) (*Store, error) {
@@ -83,6 +86,7 @@ func New(ctx context.Context, cfg Config) (*Store, error) {
 	if err != nil {
 		return nil, err
 	}
+	tracker := progress.NewTracker(validated.Progress, progress.PhaseConnect, validated.Bucket, 0)
 	loadOptions := []func(*awsconfig.LoadOptions) error{
 		awsconfig.WithRetryer(func() aws.Retryer {
 			return awsretry.AddWithMaxAttempts(awsretry.NewStandard(), 5)
@@ -103,7 +107,11 @@ func New(ctx context.Context, cfg Config) (*Store, error) {
 			value.BaseEndpoint = aws.String(validated.Endpoint)
 		}
 	})
-	return newWithClient(validated, s3Client, defaultOptions())
+	store, err := newWithClient(validated, s3Client, defaultOptions())
+	if err == nil {
+		tracker.Done()
+	}
+	return store, err
 }
 
 func newWithClient(cfg Config, value client, configured options) (*Store, error) {
@@ -132,6 +140,7 @@ func newWithClient(cfg Config, value client, configured options) (*Store, error)
 		prefix:     validated.Prefix,
 		workingDir: validated.WorkingDir,
 		options:    configured,
+		progress:   validated.Progress,
 	}, nil
 }
 
@@ -221,6 +230,7 @@ func (store *Store) Open(ctx context.Context, key string) (io.ReadCloser, reposi
 	if err != nil {
 		return nil, repository.ObjectInfo{}, err
 	}
+	tracker := progress.NewTracker(store.progress, progress.PhaseDownload, logicalKey, 0)
 	result, err := store.client.GetObject(ctx, &awss3.GetObjectInput{
 		Bucket: aws.String(store.bucket),
 		Key:    aws.String(store.objectKey(logicalKey)),
@@ -238,12 +248,16 @@ func (store *Store) Open(ctx context.Context, key string) (io.ReadCloser, reposi
 	if checksum := metadataValue(result.Metadata, checksumMetadataKey); checksum != "" {
 		checksums["sha256"] = checksum
 	}
-	return result.Body, repository.ObjectInfo{
-		Key:        logicalKey,
-		Size:       aws.ToInt64(result.ContentLength),
-		ModifiedAt: aws.ToTime(result.LastModified),
-		Checksums:  checksums,
-	}, nil
+	tracker.SetTotal(aws.ToInt64(result.ContentLength))
+	return &progress.ReadCloser{
+			Reader: progress.Reader{Source: result.Body, Tracker: tracker, DoneOnEOF: true},
+			Closer: result.Body,
+		}, repository.ObjectInfo{
+			Key:        logicalKey,
+			Size:       aws.ToInt64(result.ContentLength),
+			ModifiedAt: aws.ToTime(result.LastModified),
+			Checksums:  checksums,
+		}, nil
 }
 
 func (store *Store) Delete(ctx context.Context, key string) error {
@@ -278,6 +292,11 @@ func (store *Store) List(ctx context.Context, prefix string) ([]repository.Objec
 		}
 	}
 	physicalPrefix := store.listPrefix(logicalPrefix)
+	label := "s3://" + store.bucket
+	if physicalPrefix != "" {
+		label += "/" + physicalPrefix
+	}
+	tracker := progress.NewTracker(store.progress, progress.PhaseList, label, 0)
 	input := &awss3.ListObjectsV2Input{Bucket: aws.String(store.bucket), Prefix: aws.String(physicalPrefix)}
 	var objects []repository.ObjectInfo
 	for {
@@ -301,6 +320,7 @@ func (store *Store) List(ctx context.Context, prefix string) ([]repository.Objec
 				Size:       aws.ToInt64(object.Size),
 				ModifiedAt: aws.ToTime(object.LastModified),
 			})
+			tracker.Add(1)
 		}
 		if !aws.ToBool(page.IsTruncated) {
 			break
@@ -311,6 +331,7 @@ func (store *Store) List(ctx context.Context, prefix string) ([]repository.Objec
 		input.ContinuationToken = page.NextContinuationToken
 	}
 	sort.Slice(objects, func(i, j int) bool { return objects[i].Key < objects[j].Key })
+	tracker.Done()
 	return objects, nil
 }
 
@@ -323,6 +344,7 @@ type spooledObject struct {
 }
 
 func (store *Store) spool(ctx context.Context, key string, object repository.PutObject) (spooledObject, error) {
+	tracker := progress.NewTracker(store.progress, progress.PhaseSpool, key, object.Size)
 	if store.workingDir != "" {
 		if err := os.MkdirAll(store.workingDir, 0o700); err != nil {
 			return spooledObject{}, fmt.Errorf("create S3 working directory: %w", err)
@@ -338,7 +360,10 @@ func (store *Store) spool(ctx context.Context, key string, object repository.Put
 		os.Remove(filePath)
 	}
 	hash := sha256.New()
-	written, err := io.Copy(io.MultiWriter(file, hash), contextReader{ctx: ctx, reader: object.Body})
+	written, err := io.Copy(io.MultiWriter(file, hash), progress.Reader{
+		Source:  contextReader{ctx: ctx, reader: object.Body},
+		Tracker: tracker,
+	})
 	if err != nil {
 		cleanup()
 		return spooledObject{}, fmt.Errorf("spool object %q: %w", key, err)
@@ -366,6 +391,7 @@ func (store *Store) spool(ctx context.Context, key string, object repository.Put
 		cleanup()
 		return spooledObject{}, fmt.Errorf("rewind temporary S3 upload %q: %w", key, err)
 	}
+	tracker.Done()
 	return spooledObject{
 		file:         file,
 		path:         filePath,
@@ -376,6 +402,7 @@ func (store *Store) spool(ctx context.Context, key string, object repository.Put
 }
 
 func (store *Store) putSingle(ctx context.Context, key, contentType string, object spooledObject) error {
+	tracker := progress.NewTracker(store.progress, progress.PhaseUpload, store.logicalObjectName(key), object.size)
 	if _, err := object.file.Seek(0, io.SeekStart); err != nil {
 		return err
 	}
@@ -397,6 +424,8 @@ func (store *Store) putSingle(ctx context.Context, key, contentType string, obje
 		}
 		return err
 	}
+	tracker.Set(object.size)
+	tracker.Done()
 	return nil
 }
 
@@ -410,6 +439,7 @@ type partDescriptor struct {
 }
 
 func (store *Store) putMultipart(ctx context.Context, key, contentType string, object spooledObject) error {
+	tracker := progress.NewTracker(store.progress, progress.PhaseUpload, store.logicalObjectName(key), object.size)
 	parts, err := describeParts(ctx, object.file, object.size, store.options.partSize)
 	if err != nil {
 		return err
@@ -440,6 +470,11 @@ func (store *Store) putMultipart(ctx context.Context, key, contentType string, o
 			return errors.New("create multipart upload: S3 returned no upload ID")
 		}
 	}
+	var resumed int64
+	for index := range completed {
+		resumed += parts[index].size
+	}
+	tracker.Set(resumed)
 
 	for index := len(completed); index < len(parts); index++ {
 		descriptor := parts[index]
@@ -478,6 +513,7 @@ func (store *Store) putMultipart(ctx context.Context, key, contentType string, o
 			ETag:           uploaded.ETag,
 			ChecksumSHA256: aws.String(checksum),
 		})
+		tracker.Add(descriptor.size)
 	}
 
 	_, err = store.client.CompleteMultipartUpload(ctx, &awss3.CompleteMultipartUploadInput{
@@ -499,6 +535,7 @@ func (store *Store) putMultipart(ctx context.Context, key, contentType string, o
 		}
 		return fmt.Errorf("complete multipart upload: %w", err)
 	}
+	tracker.Done()
 	return nil
 }
 
@@ -733,6 +770,13 @@ func (store *Store) logicalKey(physical string) (string, bool) {
 		return "", false
 	}
 	return strings.TrimPrefix(physical, prefix), true
+}
+
+func (store *Store) logicalObjectName(physical string) string {
+	if logical, ok := store.logicalKey(physical); ok {
+		return logical
+	}
+	return physical
 }
 
 func isNotFound(err error) bool {

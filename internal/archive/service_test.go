@@ -16,6 +16,7 @@ import (
 
 	"GoArchive/internal/app"
 	"GoArchive/internal/manifest"
+	"GoArchive/internal/progress"
 	"GoArchive/internal/repository"
 	localrepo "GoArchive/internal/repository/local"
 )
@@ -33,6 +34,10 @@ func TestServiceCreateAndListLocalArchive(t *testing.T) {
 	hasSymlink := os.Symlink("a.txt", filepath.Join(source, "link-to-a")) == nil
 
 	service := NewService()
+	var progressEvents []progress.Event
+	reporter := progress.ReporterFunc(func(event progress.Event) {
+		progressEvents = append(progressEvents, event)
+	})
 	service.now = func() time.Time {
 		return time.Date(2026, 8, 26, 12, 0, 0, 0, time.UTC)
 	}
@@ -41,6 +46,7 @@ func TestServiceCreateAndListLocalArchive(t *testing.T) {
 		Name:        "snapshot",
 		Paths:       []string{source},
 		ToolVersion: "test",
+		Progress:    reporter,
 	})
 	if err != nil {
 		t.Fatalf("Create() error = %v", err)
@@ -125,12 +131,25 @@ func TestServiceCreateAndListLocalArchive(t *testing.T) {
 	verified, err := service.Verify(context.Background(), app.VerifyArchiveRequest{
 		Repository: target,
 		ArchiveID:  created.ArchiveID,
+		Progress:   reporter,
 	})
 	if err != nil {
 		t.Fatalf("Verify() error = %v", err)
 	}
 	if verified.Artifacts != 2 || verified.Files != 2 || verified.FileBytes != 11 || verified.ArtifactBytes == 0 {
 		t.Errorf("Verify() result = %#v", verified)
+	}
+	for _, phase := range []progress.Phase{progress.PhaseInventory, progress.PhasePackage, progress.PhaseVerify} {
+		found := false
+		for _, event := range progressEvents {
+			if event.Phase == phase && event.Done {
+				found = true
+				break
+			}
+		}
+		if !found {
+			t.Errorf("progress events %#v contain no completed %s phase", progressEvents, phase)
+		}
 	}
 	artifactsOnly, err := service.Verify(context.Background(), app.VerifyArchiveRequest{
 		Repository:    target,

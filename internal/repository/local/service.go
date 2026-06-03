@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"GoArchive/internal/app"
+	"GoArchive/internal/progress"
 	"GoArchive/internal/repository"
 )
 
@@ -125,6 +126,7 @@ func (service *Service) Delete(ctx context.Context, request app.DeleteRepository
 	if err != nil {
 		return app.RepositoryStatus{}, err
 	}
+	tracker := progress.NewTracker(request.Repository.Progress, progress.PhaseDelete, request.Repository.Name, int64(len(objects)))
 	for _, object := range objects {
 		if object.Key == metadataKey {
 			continue
@@ -132,13 +134,16 @@ func (service *Service) Delete(ctx context.Context, request app.DeleteRepository
 		if err := store.Delete(ctx, object.Key); err != nil {
 			return app.RepositoryStatus{}, err
 		}
+		tracker.Add(1)
 	}
 	if err := store.Delete(ctx, metadataKey); err != nil {
 		return app.RepositoryStatus{}, err
 	}
+	tracker.Add(1)
 	if err := os.Remove(store.Root()); err != nil {
 		return app.RepositoryStatus{}, fmt.Errorf("delete repository directory %q: %w", store.Root(), err)
 	}
+	tracker.Done()
 	return status, nil
 }
 

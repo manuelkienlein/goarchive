@@ -6,6 +6,8 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+
+	"GoArchive/internal/progress"
 )
 
 type fileVisitor func(string, os.FileInfo) error
@@ -21,7 +23,30 @@ type WalkResult struct {
 // overlap and symlink rules as the inspection service. When symlinks are
 // followed, the callback receives the symlink path and the target's FileInfo.
 func WalkFiles(ctx context.Context, paths []string, followSymlinks bool, visit func(string, os.FileInfo) error) (WalkResult, error) {
-	s, err := runScan(ctx, paths, followSymlinks, visit)
+	return walkFiles(ctx, paths, followSymlinks, nil, visit)
+}
+
+// WalkFilesWithProgress is WalkFiles with backend-neutral traversal feedback.
+// The total is intentionally unknown because determining it would require a
+// second pass over the complete source tree.
+func WalkFilesWithProgress(
+	ctx context.Context,
+	paths []string,
+	followSymlinks bool,
+	reporter progress.Reporter,
+	visit func(string, os.FileInfo) error,
+) (WalkResult, error) {
+	return walkFiles(ctx, paths, followSymlinks, reporter, visit)
+}
+
+func walkFiles(
+	ctx context.Context,
+	paths []string,
+	followSymlinks bool,
+	reporter progress.Reporter,
+	visit func(string, os.FileInfo) error,
+) (WalkResult, error) {
+	s, err := runScan(ctx, paths, followSymlinks, reporter, visit)
 	if err != nil {
 		return WalkResult{}, err
 	}
@@ -46,17 +71,30 @@ type scanner struct {
 	seenDirs       map[string]struct{}
 	counts         scanCounts
 	visitFile      fileVisitor
+	tracker        *progress.Tracker
 }
 
-func scan(ctx context.Context, paths []string, followSymlinks bool, visitFile fileVisitor) (scanCounts, error) {
-	s, err := runScan(ctx, paths, followSymlinks, visitFile)
+func scan(
+	ctx context.Context,
+	paths []string,
+	followSymlinks bool,
+	reporter progress.Reporter,
+	visitFile fileVisitor,
+) (scanCounts, error) {
+	s, err := runScan(ctx, paths, followSymlinks, reporter, visitFile)
 	if err != nil {
 		return scanCounts{}, err
 	}
 	return s.counts, nil
 }
 
-func runScan(ctx context.Context, paths []string, followSymlinks bool, visitFile fileVisitor) (*scanner, error) {
+func runScan(
+	ctx context.Context,
+	paths []string,
+	followSymlinks bool,
+	reporter progress.Reporter,
+	visitFile fileVisitor,
+) (*scanner, error) {
 	if len(paths) == 0 {
 		return nil, fmt.Errorf("at least one path is required")
 	}
@@ -67,6 +105,7 @@ func runScan(ctx context.Context, paths []string, followSymlinks bool, visitFile
 		seenPaths:      make(map[string]struct{}),
 		seenDirs:       make(map[string]struct{}),
 		visitFile:      visitFile,
+		tracker:        progress.NewTracker(reporter, progress.PhaseScan, "source tree", 0),
 	}
 	for _, input := range paths {
 		absolute, err := filepath.Abs(input)
@@ -77,6 +116,7 @@ func runScan(ctx context.Context, paths []string, followSymlinks bool, visitFile
 			return nil, err
 		}
 	}
+	s.tracker.Done()
 	return s, nil
 }
 
@@ -88,11 +128,13 @@ func (s *scanner) visit(filePath string) error {
 		return nil
 	}
 	s.seenPaths[filePath] = struct{}{}
+	s.tracker.SetDetail(filePath)
 
 	info, err := os.Lstat(filePath)
 	if err != nil {
 		return fmt.Errorf("inspect %q: %w", filePath, err)
 	}
+	s.tracker.Add(1)
 	if info.Mode()&os.ModeSymlink != 0 {
 		return s.visitSymlink(filePath)
 	}
