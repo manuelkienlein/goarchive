@@ -16,6 +16,22 @@ type detectedFormat struct {
 	mediaType string
 }
 
+// FileFormat is the content-based format information for one local file.
+type FileFormat struct {
+	Name      string
+	MediaType string
+}
+
+// DetectFormat inspects a file header and, for ZIP containers, selected
+// central-directory entries. It does not rely on the filename extension.
+func DetectFormat(filePath string) (FileFormat, error) {
+	detected, err := detectFileFormat(filePath)
+	if err != nil {
+		return FileFormat{}, err
+	}
+	return FileFormat{Name: detected.format, MediaType: detected.mediaType}, nil
+}
+
 func detectFileFormat(filePath string) (detectedFormat, error) {
 	file, err := os.Open(filePath)
 	if err != nil {

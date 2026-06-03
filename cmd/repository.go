@@ -5,12 +5,13 @@ import (
 	"sort"
 	"text/tabwriter"
 
+	"GoArchive/internal/app"
 	appconfig "GoArchive/internal/config"
 
 	"github.com/spf13/cobra"
 )
 
-func newRepositoryCmd(current func() appconfig.Config) *cobra.Command {
+func newRepositoryCmd(service app.RepositoryService, current func() appconfig.Config) *cobra.Command {
 	command := &cobra.Command{
 		Use:     "repository",
 		Aliases: []string{"repo"},
@@ -18,10 +19,77 @@ func newRepositoryCmd(current func() appconfig.Config) *cobra.Command {
 	}
 
 	command.AddCommand(
+		newRepositoryCheckCmd(service, current),
+		newRepositoryInitCmd(service, current),
 		newRepositoryListCmd(current),
 		newRepositoryShowCmd(current),
 	)
 	return command
+}
+
+func newRepositoryInitCmd(service app.RepositoryService, current func() appconfig.Config) *cobra.Command {
+	return &cobra.Command{
+		Use:   "init [name]",
+		Short: "Initialize a configured repository",
+		Args:  cobra.MaximumNArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			request, err := repositoryRequest(current(), optionalName(args))
+			if err != nil {
+				return err
+			}
+			if service == nil {
+				return pendingFeature("repository init")
+			}
+
+			metadata, err := service.Initialize(cmd.Context(), request)
+			if err != nil {
+				return fmt.Errorf("initialize repository: %w", err)
+			}
+			_, err = fmt.Fprintf(
+				cmd.OutOrStdout(),
+				"Initialized repository %s.\nid: %s\nlocation: %s\ncreated_at: %s\n",
+				metadata.Name,
+				metadata.ID,
+				request.Location,
+				metadata.CreatedAt.Format("2006-01-02T15:04:05Z07:00"),
+			)
+			return err
+		},
+	}
+}
+
+func newRepositoryCheckCmd(service app.RepositoryService, current func() appconfig.Config) *cobra.Command {
+	return &cobra.Command{
+		Use:   "check [name]",
+		Short: "Validate repository metadata and object layout",
+		Args:  cobra.MaximumNArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			request, err := repositoryRequest(current(), optionalName(args))
+			if err != nil {
+				return err
+			}
+			if service == nil {
+				return pendingFeature("repository check")
+			}
+
+			status, err := service.Check(cmd.Context(), request)
+			if err != nil {
+				return fmt.Errorf("check repository: %w", err)
+			}
+			_, err = fmt.Fprintf(
+				cmd.OutOrStdout(),
+				"status: ok\nname: %s\nid: %s\nlocation: %s\nschema_version: %d\nobjects: %d\nbytes: %d (%s)\n",
+				status.Metadata.Name,
+				status.Metadata.ID,
+				request.Location,
+				status.Metadata.SchemaVersion,
+				status.Objects,
+				status.Bytes,
+				humanBytes(status.Bytes),
+			)
+			return err
+		},
+	}
 }
 
 func newRepositoryListCmd(current func() appconfig.Config) *cobra.Command {
@@ -101,4 +169,32 @@ func repositoryDestination(repository appconfig.RepositoryConfig) string {
 	default:
 		return ""
 	}
+}
+
+func repositoryRequest(cfg appconfig.Config, selected string) (app.RepositoryRequest, error) {
+	name, configured, err := cfg.ResolveRepository(selected)
+	if err != nil {
+		return app.RepositoryRequest{}, err
+	}
+
+	location := repositoryDestination(configured)
+	if configured.Backend == "local" {
+		location, err = cfg.ResolveLocalPath(configured)
+		if err != nil {
+			return app.RepositoryRequest{}, err
+		}
+	}
+	return app.RepositoryRequest{
+		Name:        name,
+		Description: configured.Description,
+		Backend:     configured.Backend,
+		Location:    location,
+	}, nil
+}
+
+func optionalName(args []string) string {
+	if len(args) == 0 {
+		return ""
+	}
+	return args[0]
 }

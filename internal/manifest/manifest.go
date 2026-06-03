@@ -8,6 +8,7 @@ import (
 	"path"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 const CurrentSchemaVersion = 1
@@ -25,6 +26,7 @@ const (
 type Manifest struct {
 	SchemaVersion int        `json:"schema_version"`
 	ArchiveID     string     `json:"archive_id"`
+	Name          string     `json:"name,omitempty"`
 	Repository    string     `json:"repository"`
 	CreatedAt     time.Time  `json:"created_at"`
 	Tool          Tool       `json:"tool"`
@@ -85,20 +87,64 @@ func (m Manifest) Validate() error {
 		return errors.New("created_at must not be empty")
 	}
 
+	seenSources := make(map[string]struct{}, len(m.Sources))
+	for index, source := range m.Sources {
+		if !utf8.ValidString(source.Path) {
+			return fmt.Errorf("sources[%d]: path is not valid UTF-8", index)
+		}
+		if err := validateArchivePath(source.ArchivePrefix); err != nil {
+			return fmt.Errorf("sources[%d]: archive_prefix: %w", index, err)
+		}
+		if _, exists := seenSources[source.ArchivePrefix]; exists {
+			return fmt.Errorf("sources[%d]: duplicate archive_prefix %q", index, source.ArchivePrefix)
+		}
+		seenSources[source.ArchivePrefix] = struct{}{}
+	}
+
+	seenEntries := make(map[string]struct{}, len(m.Entries))
 	for index, entry := range m.Entries {
 		if err := validateArchivePath(entry.Path); err != nil {
 			return fmt.Errorf("entries[%d]: %w", index, err)
 		}
+		if _, exists := seenEntries[entry.Path]; exists {
+			return fmt.Errorf("entries[%d]: duplicate path %q", index, entry.Path)
+		}
+		seenEntries[entry.Path] = struct{}{}
 		switch entry.Type {
-		case EntryTypeFile, EntryTypeDirectory, EntryTypeSymlink:
+		case EntryTypeFile:
+			if entry.Size < 0 {
+				return fmt.Errorf("entries[%d]: size must not be negative", index)
+			}
+			if entry.Checksums["sha256"] == "" {
+				return fmt.Errorf("entries[%d]: sha256 checksum must not be empty", index)
+			}
+		case EntryTypeDirectory:
+		case EntryTypeSymlink:
+			if entry.LinkTarget == "" {
+				return fmt.Errorf("entries[%d]: link_target must not be empty", index)
+			}
+			if !utf8.ValidString(entry.LinkTarget) {
+				return fmt.Errorf("entries[%d]: link_target is not valid UTF-8", index)
+			}
 		default:
 			return fmt.Errorf("entries[%d]: unsupported type %q", index, entry.Type)
 		}
 	}
 
+	seenArtifacts := make(map[string]struct{}, len(m.Artifacts))
 	for index, artifact := range m.Artifacts {
 		if err := validateArchivePath(artifact.Key); err != nil {
 			return fmt.Errorf("artifacts[%d]: %w", index, err)
+		}
+		if _, exists := seenArtifacts[artifact.Key]; exists {
+			return fmt.Errorf("artifacts[%d]: duplicate key %q", index, artifact.Key)
+		}
+		seenArtifacts[artifact.Key] = struct{}{}
+		if artifact.Size < 0 {
+			return fmt.Errorf("artifacts[%d]: size must not be negative", index)
+		}
+		if artifact.Checksums["sha256"] == "" {
+			return fmt.Errorf("artifacts[%d]: sha256 checksum must not be empty", index)
 		}
 	}
 
@@ -108,6 +154,9 @@ func (m Manifest) Validate() error {
 func validateArchivePath(value string) error {
 	if value == "" {
 		return errors.New("path must not be empty")
+	}
+	if !utf8.ValidString(value) {
+		return errors.New("path is not valid UTF-8")
 	}
 	if strings.Contains(value, "\\") {
 		return fmt.Errorf("path %q must use forward slashes", value)

@@ -59,3 +59,21 @@ func TestManifestRejectsUnsafeEntryPath(t *testing.T) {
 		t.Fatalf("Validate() error = %v, want unsafe path error", err)
 	}
 }
+
+func TestManifestRejectsDuplicateEntryPath(t *testing.T) {
+	value := Manifest{
+		SchemaVersion: CurrentSchemaVersion,
+		ArchiveID:     "archive-1",
+		Repository:    "local-main",
+		CreatedAt:     time.Now(),
+		Entries: []Entry{
+			{Path: "file.txt", Type: EntryTypeFile, Checksums: map[string]string{"sha256": "one"}},
+			{Path: "file.txt", Type: EntryTypeFile, Checksums: map[string]string{"sha256": "two"}},
+		},
+	}
+
+	err := value.Validate()
+	if err == nil || !strings.Contains(err.Error(), "duplicate path") {
+		t.Fatalf("Validate() error = %v, want duplicate path error", err)
+	}
+}

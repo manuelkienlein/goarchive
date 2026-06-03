@@ -122,3 +122,18 @@ func TestLoadRejectsInvalidDefaultRepository(t *testing.T) {
 		t.Fatal("Load() error = nil, want validation error")
 	}
 }
+
+func TestResolveLocalPathRelativeToConfigFile(t *testing.T) {
+	configDirectory := t.TempDir()
+	cfg := Config{ConfigFile: filepath.Join(configDirectory, ".goarchive.yaml")}
+	repository := RepositoryConfig{Backend: "local", Local: LocalConfig{Path: "./archives"}}
+
+	resolved, err := cfg.ResolveLocalPath(repository)
+	if err != nil {
+		t.Fatalf("ResolveLocalPath() error = %v", err)
+	}
+	want := filepath.Join(configDirectory, "archives")
+	if resolved != want {
+		t.Errorf("ResolveLocalPath() = %q, want %q", resolved, want)
+	}
+}

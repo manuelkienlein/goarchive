@@ -8,24 +8,55 @@ import (
 	"errors"
 
 	"GoArchive/internal/manifest"
+	"GoArchive/internal/repository"
 )
 
 var ErrNotImplemented = errors.New("feature is scaffolded but not implemented yet")
 
 type Services struct {
-	Archives   ArchiveService
-	Inspector  InspectionService
-	Modernizer ModernizationService
+	Archives     ArchiveService
+	Inspector    InspectionService
+	Modernizer   ModernizationService
+	Repositories RepositoryService
+}
+
+type RepositoryRequest struct {
+	Name        string
+	Description string
+	Backend     string
+	Location    string
+}
+
+type RepositoryStatus struct {
+	Metadata repository.Metadata
+	Objects  int64
+	Bytes    int64
+}
+
+type RepositoryService interface {
+	Initialize(context.Context, RepositoryRequest) (repository.Metadata, error)
+	Check(context.Context, RepositoryRequest) (RepositoryStatus, error)
 }
 
 type CreateArchiveRequest struct {
-	Repository string
-	Name       string
-	Paths      []string
+	Repository  ArchiveRepository
+	Name        string
+	Paths       []string
+	ToolVersion string
+}
+
+type ArchiveRepository struct {
+	Name             string
+	Backend          string
+	Location         string
+	Format           string
+	Compression      string
+	CompressionLevel int
+	PartSize         string
 }
 
 type RestoreArchiveRequest struct {
-	Repository string
+	Repository ArchiveRepository
 	ArchiveID  string
 	TargetDir  string
 	Verify     bool
@@ -34,8 +65,8 @@ type RestoreArchiveRequest struct {
 
 type ArchiveService interface {
 	Create(context.Context, CreateArchiveRequest) (manifest.Manifest, error)
-	List(context.Context, string) ([]manifest.Manifest, error)
-	Verify(context.Context, string, string) error
+	List(context.Context, ArchiveRepository) ([]manifest.Manifest, error)
+	Verify(context.Context, ArchiveRepository, string) error
 	Restore(context.Context, RestoreArchiveRequest) error
 }
 
