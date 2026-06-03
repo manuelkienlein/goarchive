@@ -263,6 +263,9 @@ func repositoryNode(repository RepositoryConfig) *yaml.Node {
 		if repository.S3.Endpoint != "" {
 			appendScalarMapping(s3, "endpoint", repository.S3.Endpoint)
 		}
+		if repository.S3.PathStyle {
+			appendBoolMapping(s3, "path_style", true)
+		}
 		appendMapping(result, "s3", s3)
 	}
 	archive := &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"}
@@ -327,6 +330,10 @@ func appendScalarMapping(mapping *yaml.Node, key, value string) {
 
 func appendIntMapping(mapping *yaml.Node, key string, value int) {
 	appendMapping(mapping, key, &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!int", Value: fmt.Sprintf("%d", value)})
+}
+
+func appendBoolMapping(mapping *yaml.Node, key string, value bool) {
+	appendMapping(mapping, key, &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!bool", Value: fmt.Sprintf("%t", value)})
 }
 
 func stringNode(value string) *yaml.Node {

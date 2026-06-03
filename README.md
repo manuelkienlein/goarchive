@@ -3,9 +3,10 @@
 GoArchive ist eine CLI zum Analysieren, Bündeln, Archivieren, Prüfen und
 Wiederherstellen von Dateien. Die Kommandozeile basiert auf
 [Cobra](https://github.com/spf13/cobra), die Konfiguration auf
-[Viper](https://github.com/spf13/viper). Lokale Repositories und ZIP-Archive
-sind bereits nutzbar. Die Modernisierung unterstützt als ersten ausführbaren
-Konverter BMP nach PNG; S3 ist vorbereitet, aber noch nicht implementiert.
+[Viper](https://github.com/spf13/viper). Lokale Repositories und S3-Backends
+sind nutzbar; große S3-Objekte werden per wiederaufnehmbarem Multipart-Upload
+übertragen. Die Modernisierung unterstützt als ersten ausführbaren Konverter
+BMP nach PNG.
 
 ## Dokumentation
 
@@ -24,6 +25,7 @@ go run . --help
 go run . version
 go run . config
 go run . repository add local-main --path ./archives --init
+go run . repository add s3-cold --backend s3 --bucket my-archive-bucket --prefix goarchive --init
 go run . repository list
 go run . repository default local-main
 go run . repository show local-main
@@ -78,14 +80,14 @@ goarchive
 `inspect stats/formats`, `modernize plan` und die BMP→PNG-Konvertierung über
 `modernize run` funktionieren bereits.
 `repository add` pflegt die YAML-Konfiguration und kann mit `--init` eine neue
-lokale Destination direkt initialisieren. `repository default` beziehungsweise
+lokale oder S3-Destination direkt initialisieren. `repository default` beziehungsweise
 das Alias `repository use` speichert die Standardauswahl. `repository remove`
 entfernt nur die Konfiguration, während `repository delete` nach expliziter
-Bestätigung die physischen lokalen Daten löscht. `repository init`
-initialisiert eine bereits konfigurierte lokale Destination mit einer versionierten
-`repository.json`. `repository check` validiert Identität, Metadaten und das
-lokale Object-Layout. Relative Repository-Pfade werden relativ zur Config-Datei
-aufgelöst.
+Bestätigung die Repository-Daten löscht. Bei S3 bleibt der Bucket selbst
+erhalten. `repository init` initialisiert eine konfigurierte Destination mit
+einer versionierten `repository.json`. `repository check` validiert Identität,
+Metadaten und Object-Layout. Relative Repository- und Working-Directory-Pfade
+werden relativ zur Config-Datei aufgelöst.
 
 `archive create` inventarisiert lokale Quellen, bündelt reguläre Dateien in
 unabhängige ZIP-Parts und berechnet SHA-256 für Originaldateien und gespeicherte
@@ -122,7 +124,7 @@ Die Planung verändert keine Dateien. `modernize run` konvertiert derzeit BMP
 nach PNG in ein separates Ziel, vergleicht die dekodierten Rasterpixel und
 schreibt Prüfsummen sowie Konverterparameter nach `modernization.json`.
 Originale und bestehende Zieldateien werden nicht verändert. Weitere
-Konverter und S3 sind noch nicht implementiert.
+Konverter sind noch nicht implementiert.
 
 Details zum Einstieg und zur Bedienung stehen in der
 [Dokumentation](docs/README.md). Das Repository-Layout, Manifest-Schema,

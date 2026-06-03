@@ -20,6 +20,7 @@ type repositoryAddOptions struct {
 	prefix           string
 	region           string
 	endpoint         string
+	pathStyle        bool
 	description      string
 	format           string
 	compression      string
@@ -48,9 +49,6 @@ func newRepositoryAddCmd(service app.RepositoryService, current func() appconfig
 
 			var initializedID, initializedLocation string
 			if options.initialize {
-				if repository.Backend != "local" {
-					return errors.New("--init is currently supported only for local repositories")
-				}
 				if service == nil {
 					return pendingFeature("repository add --init")
 				}
@@ -58,23 +56,41 @@ func newRepositoryAddCmd(service app.RepositoryService, current func() appconfig
 				if err != nil {
 					return err
 				}
-				pathConfig := appconfig.Config{ConfigFile: configPath}
-				initializedLocation, err = pathConfig.ResolveLocalPath(repository)
+				pathConfig := appconfig.Config{ConfigFile: configPath, WorkingDir: cfg.WorkingDir}
+				if pathConfig.WorkingDir == "" {
+					pathConfig.WorkingDir = "./.goarchive-work"
+				}
+				workingDir, err := pathConfig.ResolveWorkingDir()
 				if err != nil {
 					return err
 				}
-				containsConfig, err := pathContains(initializedLocation, configPath)
-				if err != nil {
-					return err
-				}
-				if containsConfig {
-					return fmt.Errorf("repository path %q must not contain config file %q", initializedLocation, configPath)
+				initializedLocation = repositoryDestination(repository)
+				if repository.Backend == "local" {
+					initializedLocation, err = pathConfig.ResolveLocalPath(repository)
+					if err != nil {
+						return err
+					}
+					containsConfig, err := pathContains(initializedLocation, configPath)
+					if err != nil {
+						return err
+					}
+					if containsConfig {
+						return fmt.Errorf("repository path %q must not contain config file %q", initializedLocation, configPath)
+					}
 				}
 				metadata, err := service.Initialize(cmd.Context(), app.RepositoryRequest{
 					Name:        name,
 					Description: repository.Description,
 					Backend:     repository.Backend,
 					Location:    initializedLocation,
+					WorkingDir:  workingDir,
+					S3: app.S3Repository{
+						Bucket:    repository.S3.Bucket,
+						Prefix:    repository.S3.Prefix,
+						Region:    repository.S3.Region,
+						Endpoint:  repository.S3.Endpoint,
+						PathStyle: repository.S3.PathStyle,
+					},
 				})
 				if err != nil {
 					return fmt.Errorf("initialize repository before adding configuration: %w", err)
@@ -106,13 +122,14 @@ func newRepositoryAddCmd(service app.RepositoryService, current func() appconfig
 	flags.StringVar(&options.prefix, "prefix", "", "S3 object prefix")
 	flags.StringVar(&options.region, "region", "", "S3 region")
 	flags.StringVar(&options.endpoint, "endpoint", "", "S3-compatible endpoint")
+	flags.BoolVar(&options.pathStyle, "path-style", false, "use path-style S3 addressing")
 	flags.StringVar(&options.description, "description", "", "repository description")
 	flags.StringVar(&options.format, "format", "zip", "archive format")
 	flags.StringVar(&options.compression, "compression", "deflate", "archive compression")
 	flags.IntVar(&options.compressionLevel, "compression-level", 6, "compression level")
 	flags.StringVar(&options.partSize, "part-size", "1GiB", "target size per archive part")
 	flags.BoolVar(&options.setDefault, "default", false, "make this the default repository")
-	flags.BoolVar(&options.initialize, "init", false, "initialize the local repository after validation")
+	flags.BoolVar(&options.initialize, "init", false, "initialize the repository after validation")
 	return command
 }
 
@@ -147,7 +164,7 @@ func (options repositoryAddOptions) repositoryConfig() (appconfig.RepositoryConf
 		if strings.TrimSpace(options.path) == "" {
 			return appconfig.RepositoryConfig{}, errors.New("--path is required for a local repository")
 		}
-		if options.bucket != "" || options.prefix != "" || options.region != "" || options.endpoint != "" {
+		if options.bucket != "" || options.prefix != "" || options.region != "" || options.endpoint != "" || options.pathStyle {
 			return appconfig.RepositoryConfig{}, errors.New("S3 options cannot be used with --backend local")
 		}
 		repository.Local.Path = options.path
@@ -159,13 +176,21 @@ func (options repositoryAddOptions) repositoryConfig() (appconfig.RepositoryConf
 			return appconfig.RepositoryConfig{}, errors.New("--path cannot be used with --backend s3")
 		}
 		repository.S3 = appconfig.S3Config{
-			Bucket:   options.bucket,
-			Prefix:   options.prefix,
-			Region:   options.region,
-			Endpoint: options.endpoint,
+			Bucket:    options.bucket,
+			Prefix:    options.prefix,
+			Region:    options.region,
+			Endpoint:  options.endpoint,
+			PathStyle: options.pathStyle,
 		}
 	default:
 		return appconfig.RepositoryConfig{}, fmt.Errorf("unsupported backend %q", options.backend)
+	}
+	validation := appconfig.Config{
+		WorkingDir:   ".",
+		Repositories: map[string]appconfig.RepositoryConfig{"repository": repository},
+	}
+	if err := validation.Validate(); err != nil {
+		return appconfig.RepositoryConfig{}, err
 	}
 	return repository, nil
 }
@@ -242,7 +267,7 @@ func newRepositoryDeleteCmd(service app.RepositoryService, current func() appcon
 	var confirmed, force bool
 	command := &cobra.Command{
 		Use:   "delete <name>",
-		Short: "Permanently delete an initialized local repository and its data",
+		Short: "Permanently delete an initialized repository and its data",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			name := args[0]

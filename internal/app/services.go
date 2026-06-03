@@ -25,6 +25,16 @@ type RepositoryRequest struct {
 	Description string
 	Backend     string
 	Location    string
+	WorkingDir  string
+	S3          S3Repository
+}
+
+type S3Repository struct {
+	Bucket    string
+	Prefix    string
+	Region    string
+	Endpoint  string
+	PathStyle bool
 }
 
 type RepositoryStatus struct {
@@ -59,6 +69,8 @@ type ArchiveRepository struct {
 	Compression      string
 	CompressionLevel int
 	PartSize         string
+	WorkingDir       string
+	S3               S3Repository
 }
 
 type RestoreArchiveRequest struct {

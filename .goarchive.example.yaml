@@ -16,18 +16,19 @@ repositories:
       part_size: 1GiB
 
   s3-cold:
-    description: Future S3 cold-storage repository
+    description: S3 cold-storage repository
     backend: s3
     s3:
       bucket: my-archive-bucket
       prefix: goarchive
       region: eu-central-1
       # endpoint: https://s3.example.com # Optional for S3-compatible storage
+      # path_style: true               # Often required by compatible storage
     archive:
       format: zip
       compression: deflate
       level: 6
       part_size: 1GiB
 
-# S3 credentials intentionally do not belong in this file. A future S3
-# implementation will use the standard AWS credential chain.
+# S3 credentials intentionally do not belong in this file. GoArchive uses the
+# standard AWS credential chain (for example environment, profile or role).

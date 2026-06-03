@@ -215,5 +215,7 @@ func archiveRepository(cfg appconfig.Config) (app.ArchiveRepository, error) {
 		Compression:      configured.Archive.Compression,
 		CompressionLevel: configured.Archive.Level,
 		PartSize:         configured.Archive.PartSize,
+		WorkingDir:       request.WorkingDir,
+		S3:               request.S3,
 	}, nil
 }

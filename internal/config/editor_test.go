@@ -112,6 +112,30 @@ func TestAddRepositoryRejectsInvalidName(t *testing.T) {
 	}
 }
 
+func TestAddRepositoryWritesS3PathStyleConfiguration(t *testing.T) {
+	configFile := filepath.Join(t.TempDir(), "config.yaml")
+	repository := RepositoryConfig{
+		Backend: "s3",
+		S3: S3Config{
+			Bucket: "bucket", Prefix: "family", Region: "eu-central-1",
+			Endpoint: "http://127.0.0.1:9000", PathStyle: true,
+		},
+		Archive: ArchiveConfig{Format: "zip", Compression: "deflate", Level: 6, PartSize: "1GiB"},
+	}
+	if _, err := AddRepository(configFile, "remote", repository, false); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(configFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"backend: s3", "bucket: bucket", "path_style: true"} {
+		if !strings.Contains(string(data), want) {
+			t.Errorf("config does not contain %q:\n%s", want, data)
+		}
+	}
+}
+
 func TestNonAddMutationDoesNotCreateConfigFile(t *testing.T) {
 	directory := t.TempDir()
 	t.Chdir(directory)

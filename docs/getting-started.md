@@ -7,7 +7,7 @@ prüft das Ergebnis und stellt es in einem neuen Verzeichnis wieder her.
 
 - Go 1.26.1 oder neuer
 - ein lokaler Checkout dieses Repositories
-- ausreichend freier Speicher für Quelldaten, ZIP-Parts und Restore
+- ausreichend freier Speicher für Quelldaten, ZIP-Parts, S3-Spooling und Restore
 
 Alle folgenden Befehle werden im Projektverzeichnis ausgeführt.
 
@@ -77,6 +77,23 @@ erste Repository automatisch als Standard gesetzt:
 
 Bei dieser Variante ist der folgende Initialisierungsschritt bereits erledigt.
 
+Für S3 kann das Repository ebenfalls vollständig über die CLI angelegt werden.
+Die AWS-Zugangsdaten kommen aus der Standard-Credential-Chain und nicht aus der
+GoArchive-Konfiguration:
+
+```bash
+AWS_PROFILE=archive ./bin/goarchive repository add s3-cold \
+  --backend s3 \
+  --bucket my-archive-bucket \
+  --prefix goarchive \
+  --region eu-central-1 \
+  --init
+```
+
+Für einen kompatiblen Dienst kann zusätzlich `--endpoint` gesetzt werden;
+`--path-style` aktiviert bei Bedarf Path-Style-Adressierung. Der Bucket muss
+bereits existieren. Das gewählte Prefix muss bei der Initialisierung leer sein.
+
 ## 3. Repository initialisieren
 
 ```bash
@@ -88,6 +105,10 @@ Bei dieser Variante ist der folgende Initialisierungsschritt bereits erledigt.
 Identität in `repository.json`. Ein vorhandenes, nicht leeres Verzeichnis wird
 absichtlich nicht übernommen. So kann nicht versehentlich ein anderes
 Verzeichnis in ein Repository umgewandelt werden.
+
+Bei einem S3-Repository wird entsprechend `repository.json` unter dem Prefix
+geschrieben. `repository check` liest dieselbe Identität und zählt die dort
+gespeicherten Objekte.
 
 Die Angabe `local-main` kann entfallen, wenn `default_repository` gesetzt ist:
 
@@ -138,6 +159,12 @@ werden im Manifest erfasst. Die Quelldaten bleiben unverändert.
 GoArchive verhindert unter anderem, dass das Repository selbst als Quelle
 archiviert wird oder dass sich mehrere Quellen überlappen und dieselben
 Einträge erzeugen.
+
+Bei S3 werden ZIP-Parts zunächst im konfigurierten `working_dir` gespult und
+danach hochgeladen. Große Objekte verwenden Multipart-Upload. Nach einem
+fehlgeschlagenen Versuch können bereits geprüfte Parts beim erneuten Upload
+desselben Object Keys wiederverwendet werden. Plane im Working Directory daher
+mindestens Platz für das größte erzeugte ZIP-Part ein.
 
 Ein anderes konfiguriertes Repository wird über das globale Flag ausgewählt:
 
@@ -200,8 +227,8 @@ SHA-256-Prüfung jeder tatsächlich geschriebenen Datei bleibt aktiv.
   Verzeichnis oder konfiguriere einen anderen Pfad.
 
 `not implemented`
-: Das gewählte Backend oder Feature ist erst vorbereitet. Derzeit sind S3 und
-  weitere Modernisierungskonverter noch nicht implementiert; BMP→PNG und
+: Das gewählte Feature ist erst vorbereitet. Weitere
+  Modernisierungskonverter sind noch nicht implementiert; S3, BMP→PNG und
   `modernize plan` sind verfügbar.
 
 `file already exists`

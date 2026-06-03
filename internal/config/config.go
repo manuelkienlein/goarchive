@@ -3,9 +3,12 @@ package config
 import (
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
+
+	repositorypkg "GoArchive/internal/repository"
 
 	"github.com/spf13/pflag"
 	"github.com/spf13/viper"
@@ -41,10 +44,11 @@ type LocalConfig struct {
 }
 
 type S3Config struct {
-	Bucket   string `mapstructure:"bucket" yaml:"bucket,omitempty"`
-	Prefix   string `mapstructure:"prefix" yaml:"prefix,omitempty"`
-	Region   string `mapstructure:"region" yaml:"region,omitempty"`
-	Endpoint string `mapstructure:"endpoint" yaml:"endpoint,omitempty"`
+	Bucket    string `mapstructure:"bucket" yaml:"bucket,omitempty"`
+	Prefix    string `mapstructure:"prefix" yaml:"prefix,omitempty"`
+	Region    string `mapstructure:"region" yaml:"region,omitempty"`
+	Endpoint  string `mapstructure:"endpoint" yaml:"endpoint,omitempty"`
+	PathStyle bool   `mapstructure:"path_style" yaml:"path_style,omitempty"`
 }
 
 type ArchiveConfig struct {
@@ -145,8 +149,24 @@ func (c Config) Validate() error {
 				return fmt.Errorf("repository %q: local.path must not be empty", name)
 			}
 		case "s3":
-			if repository.S3.Bucket == "" {
+			if strings.TrimSpace(repository.S3.Bucket) == "" {
 				return fmt.Errorf("repository %q: s3.bucket must not be empty", name)
+			}
+			if strings.TrimSpace(repository.S3.Bucket) != repository.S3.Bucket {
+				return fmt.Errorf("repository %q: s3.bucket must not have surrounding whitespace", name)
+			}
+			normalized, err := repositorypkg.NormalizePrefix(repository.S3.Prefix)
+			if err != nil {
+				return fmt.Errorf("repository %q: %w", name, err)
+			}
+			if normalized != repository.S3.Prefix {
+				return fmt.Errorf("repository %q: s3.prefix must be canonical without surrounding slashes", name)
+			}
+			if repository.S3.Endpoint != "" {
+				parsed, err := url.Parse(repository.S3.Endpoint)
+				if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" {
+					return fmt.Errorf("repository %q: s3.endpoint must be an absolute HTTP(S) URL", name)
+				}
 			}
 		case "":
 			return fmt.Errorf("repository %q: backend must not be empty", name)
@@ -198,6 +218,26 @@ func (c Config) ResolveLocalPath(repository RepositoryConfig) (string, error) {
 		baseDirectory = filepath.Dir(configFile)
 	}
 	return filepath.Clean(filepath.Join(baseDirectory, repository.Local.Path)), nil
+}
+
+// ResolveWorkingDir resolves the global working directory relative to the
+// loaded configuration file, matching local repository path semantics.
+func (c Config) ResolveWorkingDir() (string, error) {
+	if filepath.IsAbs(c.WorkingDir) {
+		return filepath.Clean(c.WorkingDir), nil
+	}
+	baseDirectory, err := os.Getwd()
+	if err != nil {
+		return "", fmt.Errorf("resolve working directory: %w", err)
+	}
+	if c.ConfigFile != "" {
+		configFile, err := filepath.Abs(c.ConfigFile)
+		if err != nil {
+			return "", fmt.Errorf("resolve config path %q: %w", c.ConfigFile, err)
+		}
+		baseDirectory = filepath.Dir(configFile)
+	}
+	return filepath.Clean(filepath.Join(baseDirectory, c.WorkingDir)), nil
 }
 
 func bindFlags(v *viper.Viper, flags *pflag.FlagSet) error {

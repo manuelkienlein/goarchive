@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"GoArchive/internal/app"
+	appconfig "GoArchive/internal/config"
 	"GoArchive/internal/manifest"
 
 	"golang.org/x/image/bmp"
@@ -161,6 +162,32 @@ func TestRepositoryConfigurationCommands(t *testing.T) {
 	}
 }
 
+func TestRepositoryAddS3WritesBackendOptions(t *testing.T) {
+	base := t.TempDir()
+	configFile := filepath.Join(base, "config.yaml")
+	if err := os.WriteFile(configFile, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	root := NewRootCmd(&bytes.Buffer{}, &bytes.Buffer{})
+	root.SetArgs([]string{
+		"repository", "add", "remote", "--backend", "s3",
+		"--bucket", "archive-bucket", "--prefix", "family",
+		"--region", "eu-central-1", "--endpoint", "http://127.0.0.1:9000",
+		"--path-style", "--config", configFile,
+	})
+	if err := root.Execute(); err != nil {
+		t.Fatalf("repository add error = %v", err)
+	}
+	cfg, err := appconfig.Load(configFile, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	repository := cfg.Repositories["remote"]
+	if repository.Backend != "s3" || repository.S3.Bucket != "archive-bucket" || repository.S3.Prefix != "family" || repository.S3.Region != "eu-central-1" || repository.S3.Endpoint != "http://127.0.0.1:9000" || !repository.S3.PathStyle {
+		t.Errorf("stored repository = %#v", repository)
+	}
+}
+
 func TestRepositoryDeleteRequiresConfirmation(t *testing.T) {
 	base := t.TempDir()
 	configFile := filepath.Join(base, "config.yaml")
@@ -220,6 +247,45 @@ func TestArchiveCreateDelegatesToService(t *testing.T) {
 	}
 	if !strings.Contains(stdout.String(), "archive-123") {
 		t.Errorf("output = %q, want archive id", stdout.String())
+	}
+}
+
+func TestArchiveCreatePassesS3ConfigurationToService(t *testing.T) {
+	configDirectory := t.TempDir()
+	configFile := filepath.Join(configDirectory, "config.yaml")
+	contents := []byte(`
+working_dir: ./work
+default_repository: remote-cold
+repositories:
+  remote-cold:
+    backend: s3
+    s3:
+      bucket: archive-bucket
+      prefix: cold/family
+      region: eu-central-1
+      endpoint: http://127.0.0.1:9000
+      path_style: true
+`)
+	if err := os.WriteFile(configFile, contents, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	service := &fakeArchiveService{}
+	root := NewRootCmdWithServices(&bytes.Buffer{}, &bytes.Buffer{}, app.Services{Archives: service})
+	root.SetArgs([]string{"archive", "create", "source", "--config", configFile})
+	if err := root.Execute(); err != nil {
+		t.Fatalf("Execute() error = %v", err)
+	}
+
+	repository := service.createRequest.Repository
+	if repository.Name != "remote-cold" || repository.Backend != "s3" || repository.Location != "s3://archive-bucket/cold/family" {
+		t.Errorf("repository selection = %#v", repository)
+	}
+	if repository.WorkingDir != filepath.Join(configDirectory, "work") {
+		t.Errorf("working directory = %q", repository.WorkingDir)
+	}
+	if repository.S3.Bucket != "archive-bucket" || repository.S3.Prefix != "cold/family" || repository.S3.Region != "eu-central-1" || repository.S3.Endpoint != "http://127.0.0.1:9000" || !repository.S3.PathStyle {
+		t.Errorf("S3 configuration = %#v", repository.S3)
 	}
 }
 

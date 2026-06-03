@@ -14,12 +14,11 @@ import (
 	"GoArchive/internal/app"
 	"GoArchive/internal/manifest"
 	"GoArchive/internal/repository"
-	localrepo "GoArchive/internal/repository/local"
 )
 
 func writePart(
 	ctx context.Context,
-	store *localrepo.Store,
+	store repository.Store,
 	archivePrefix string,
 	partNumber int,
 	files []sourceFile,
