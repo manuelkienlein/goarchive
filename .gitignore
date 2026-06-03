@@ -2,3 +2,4 @@
 /bin/
 /goarchive
 .goarchive.yaml
+.DS_Store

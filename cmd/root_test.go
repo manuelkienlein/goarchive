@@ -97,6 +97,49 @@ func TestArchiveCreateDelegatesToService(t *testing.T) {
 	}
 }
 
+func TestInspectStatsCommandUsesLocalService(t *testing.T) {
+	rootDir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(rootDir, "one.txt"), []byte("same"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(rootDir, "two.txt"), []byte("same"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	var stdout, stderr bytes.Buffer
+	root := NewRootCmd(&stdout, &stderr)
+	root.SetArgs([]string{"inspect", "stats", rootDir, "--checksums"})
+
+	if err := root.Execute(); err != nil {
+		t.Fatalf("Execute() error = %v; stderr = %q", err, stderr.String())
+	}
+	for _, want := range []string{
+		"files: 2",
+		"directories: 1",
+		"duplicate_files: 1",
+		"duplicate_bytes: 4",
+		".txt",
+	} {
+		if !strings.Contains(stdout.String(), want) {
+			t.Errorf("output %q does not contain %q", stdout.String(), want)
+		}
+	}
+}
+
+func TestHumanBytes(t *testing.T) {
+	for input, want := range map[int64]string{
+		0:                      "0 B",
+		1023:                   "1023 B",
+		1024:                   "1.0 KiB",
+		5 * 1024 * 1024:        "5.0 MiB",
+		3 * 1024 * 1024 * 1024: "3.0 GiB",
+	} {
+		if got := humanBytes(input); got != want {
+			t.Errorf("humanBytes(%d) = %q, want %q", input, got, want)
+		}
+	}
+}
+
 func TestVersionCommand(t *testing.T) {
 	var stdout, stderr bytes.Buffer
 	root := NewRootCmd(&stdout, &stderr)

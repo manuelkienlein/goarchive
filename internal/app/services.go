@@ -46,10 +46,15 @@ type InspectRequest struct {
 }
 
 type Statistics struct {
-	Files       int64
-	Directories int64
-	Bytes       int64
-	ByExtension map[string]FileGroup
+	Files          int64
+	Directories    int64
+	Symlinks       int64
+	Other          int64
+	Bytes          int64
+	HashedFiles    int64
+	DuplicateFiles int64
+	DuplicateBytes int64
+	ByExtension    map[string]FileGroup
 }
 
 type FileGroup struct {
@@ -58,9 +63,10 @@ type FileGroup struct {
 }
 
 type FormatGroup struct {
-	Format string
-	Files  int64
-	Bytes  int64
+	Format    string
+	MediaType string
+	Files     int64
+	Bytes     int64
 }
 
 type InspectionService interface {

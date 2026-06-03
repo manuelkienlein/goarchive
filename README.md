@@ -13,6 +13,9 @@ go run . version
 go run . config
 go run . repository list
 go run . repository show local-main
+go run . inspect stats ./photos
+go run . inspect stats ./photos --checksums
+go run . inspect formats ./photos
 ```
 
 Eine Beispielkonfiguration liegt in `.goarchive.example.yaml`. Die Anwendung
@@ -47,10 +50,17 @@ goarchive
 └── version
 ```
 
-`repository`, `config` und `version` funktionieren bereits. Archivierung,
-Restore, Dateianalyse und Modernisierung sind bis zu testbaren Service-Interfaces
-verdrahtet und geben momentan eine eindeutige `not implemented`-Meldung zurück.
-S3 und externe Konverter sind noch nicht eingebunden.
+`repository`, `config`, `version` sowie `inspect stats/formats` funktionieren
+bereits. Der lokale Scanner zählt Dateien, Verzeichnisse und Symlinks, gruppiert
+Größen nach Endung und erkennt grundlegende Formate anhand ihres Inhalts. Mit
+`--checksums` werden SHA-256-Prüfsummen gelesen und mögliche Duplikate
+ausgewiesen. Überlappende Eingabepfade werden nur einmal gezählt; Symlinks werden
+nur mit `--follow-symlinks` verfolgt.
+
+Archivierung, Restore und Modernisierung sind bis zu testbaren
+Service-Interfaces verdrahtet und geben momentan eine eindeutige
+`not implemented`-Meldung zurück. S3 und externe Konverter sind noch nicht
+eingebunden.
 
 Das geplante Repository-Layout, Manifest-Schema, Sicherheitsentscheidungen und
 die Roadmap stehen in [`docs/architecture.md`](docs/architecture.md).
