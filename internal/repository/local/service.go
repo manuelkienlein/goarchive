@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -102,6 +103,64 @@ func (*Service) Check(ctx context.Context, request app.RepositoryRequest) (app.R
 		status.Bytes += object.Size
 	}
 	return status, nil
+}
+
+func (service *Service) Delete(ctx context.Context, request app.DeleteRepositoryRequest) (app.RepositoryStatus, error) {
+	if err := validateRepositoryDeletionLocation(request.Repository.Location); err != nil {
+		return app.RepositoryStatus{}, err
+	}
+	status, err := service.Check(ctx, request.Repository)
+	if err != nil {
+		return app.RepositoryStatus{}, err
+	}
+	if status.Objects != 0 && !request.Force {
+		return app.RepositoryStatus{}, fmt.Errorf("repository contains %d objects; use --force to delete archived data", status.Objects)
+	}
+
+	store, err := NewStore(request.Repository.Location)
+	if err != nil {
+		return app.RepositoryStatus{}, err
+	}
+	objects, err := store.List(ctx, "")
+	if err != nil {
+		return app.RepositoryStatus{}, err
+	}
+	for _, object := range objects {
+		if object.Key == metadataKey {
+			continue
+		}
+		if err := store.Delete(ctx, object.Key); err != nil {
+			return app.RepositoryStatus{}, err
+		}
+	}
+	if err := store.Delete(ctx, metadataKey); err != nil {
+		return app.RepositoryStatus{}, err
+	}
+	if err := os.Remove(store.Root()); err != nil {
+		return app.RepositoryStatus{}, fmt.Errorf("delete repository directory %q: %w", store.Root(), err)
+	}
+	return status, nil
+}
+
+func validateRepositoryDeletionLocation(location string) error {
+	absolute, err := filepath.Abs(location)
+	if err != nil {
+		return fmt.Errorf("resolve repository deletion target %q: %w", location, err)
+	}
+	clean := filepath.Clean(absolute)
+	if resolved, err := filepath.EvalSymlinks(clean); err == nil {
+		clean = filepath.Clean(resolved)
+	}
+	if filepath.Dir(clean) == clean {
+		return fmt.Errorf("refusing to delete filesystem root %q as a repository", clean)
+	}
+	if userHome, err := os.UserHomeDir(); err == nil {
+		home, err := filepath.Abs(userHome)
+		if err == nil && clean == filepath.Clean(home) {
+			return fmt.Errorf("refusing to delete user home %q as a repository", clean)
+		}
+	}
+	return nil
 }
 
 func validateRequest(request app.RepositoryRequest) error {

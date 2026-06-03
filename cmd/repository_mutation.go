@@ -1,0 +1,342 @@
+package cmd
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"GoArchive/internal/app"
+	appconfig "GoArchive/internal/config"
+
+	"github.com/spf13/cobra"
+)
+
+type repositoryAddOptions struct {
+	backend          string
+	path             string
+	bucket           string
+	prefix           string
+	region           string
+	endpoint         string
+	description      string
+	format           string
+	compression      string
+	compressionLevel int
+	partSize         string
+	setDefault       bool
+	initialize       bool
+}
+
+func newRepositoryAddCmd(service app.RepositoryService, current func() appconfig.Config) *cobra.Command {
+	options := repositoryAddOptions{}
+	command := &cobra.Command{
+		Use:   "add <name>",
+		Short: "Add a repository to the YAML configuration",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			name := args[0]
+			cfg := current()
+			if _, exists := cfg.Repositories[name]; exists {
+				return fmt.Errorf("repository %q is already configured", name)
+			}
+			repository, err := options.repositoryConfig()
+			if err != nil {
+				return err
+			}
+
+			var initializedID, initializedLocation string
+			if options.initialize {
+				if repository.Backend != "local" {
+					return errors.New("--init is currently supported only for local repositories")
+				}
+				if service == nil {
+					return pendingFeature("repository add --init")
+				}
+				configPath, err := appconfig.ConfigFileForWrite(cfg.ConfigFile)
+				if err != nil {
+					return err
+				}
+				pathConfig := appconfig.Config{ConfigFile: configPath}
+				initializedLocation, err = pathConfig.ResolveLocalPath(repository)
+				if err != nil {
+					return err
+				}
+				containsConfig, err := pathContains(initializedLocation, configPath)
+				if err != nil {
+					return err
+				}
+				if containsConfig {
+					return fmt.Errorf("repository path %q must not contain config file %q", initializedLocation, configPath)
+				}
+				metadata, err := service.Initialize(cmd.Context(), app.RepositoryRequest{
+					Name:        name,
+					Description: repository.Description,
+					Backend:     repository.Backend,
+					Location:    initializedLocation,
+				})
+				if err != nil {
+					return fmt.Errorf("initialize repository before adding configuration: %w", err)
+				}
+				initializedID = metadata.ID
+			}
+
+			added, err := appconfig.AddRepository(cfg.ConfigFile, name, repository, options.setDefault)
+			if err != nil {
+				if initializedLocation != "" {
+					return fmt.Errorf("repository was initialized at %q but updating its configuration failed: %w", initializedLocation, err)
+				}
+				return err
+			}
+			if _, err := fmt.Fprintf(cmd.OutOrStdout(), "Added repository %s to %s.\nbackend: %s\ndefault: %t\n", name, added.ConfigFile, repository.Backend, added.SetDefault); err != nil {
+				return err
+			}
+			if initializedLocation != "" {
+				_, err = fmt.Fprintf(cmd.OutOrStdout(), "initialized: true\nid: %s\nlocation: %s\n", initializedID, initializedLocation)
+			}
+			return err
+		},
+	}
+
+	flags := command.Flags()
+	flags.StringVar(&options.backend, "backend", "local", "repository backend (local or s3)")
+	flags.StringVar(&options.path, "path", "", "local repository path")
+	flags.StringVar(&options.bucket, "bucket", "", "S3 bucket")
+	flags.StringVar(&options.prefix, "prefix", "", "S3 object prefix")
+	flags.StringVar(&options.region, "region", "", "S3 region")
+	flags.StringVar(&options.endpoint, "endpoint", "", "S3-compatible endpoint")
+	flags.StringVar(&options.description, "description", "", "repository description")
+	flags.StringVar(&options.format, "format", "zip", "archive format")
+	flags.StringVar(&options.compression, "compression", "deflate", "archive compression")
+	flags.IntVar(&options.compressionLevel, "compression-level", 6, "compression level")
+	flags.StringVar(&options.partSize, "part-size", "1GiB", "target size per archive part")
+	flags.BoolVar(&options.setDefault, "default", false, "make this the default repository")
+	flags.BoolVar(&options.initialize, "init", false, "initialize the local repository after validation")
+	return command
+}
+
+func (options repositoryAddOptions) repositoryConfig() (appconfig.RepositoryConfig, error) {
+	if strings.TrimSpace(options.partSize) == "" {
+		return appconfig.RepositoryConfig{}, errors.New("--part-size must not be empty")
+	}
+	if options.format != "zip" {
+		return appconfig.RepositoryConfig{}, fmt.Errorf("archive format %q is not supported", options.format)
+	}
+	switch options.compression {
+	case "deflate", "store", "none":
+	default:
+		return appconfig.RepositoryConfig{}, fmt.Errorf("ZIP compression %q is not supported", options.compression)
+	}
+	if options.compressionLevel < -2 || options.compressionLevel > 9 {
+		return appconfig.RepositoryConfig{}, fmt.Errorf("compression level %d is outside the supported range -2..9", options.compressionLevel)
+	}
+
+	repository := appconfig.RepositoryConfig{
+		Description: options.description,
+		Backend:     options.backend,
+		Archive: appconfig.ArchiveConfig{
+			Format:      options.format,
+			Compression: options.compression,
+			Level:       options.compressionLevel,
+			PartSize:    options.partSize,
+		},
+	}
+	switch options.backend {
+	case "local":
+		if strings.TrimSpace(options.path) == "" {
+			return appconfig.RepositoryConfig{}, errors.New("--path is required for a local repository")
+		}
+		if options.bucket != "" || options.prefix != "" || options.region != "" || options.endpoint != "" {
+			return appconfig.RepositoryConfig{}, errors.New("S3 options cannot be used with --backend local")
+		}
+		repository.Local.Path = options.path
+	case "s3":
+		if strings.TrimSpace(options.bucket) == "" {
+			return appconfig.RepositoryConfig{}, errors.New("--bucket is required for an S3 repository")
+		}
+		if options.path != "" {
+			return appconfig.RepositoryConfig{}, errors.New("--path cannot be used with --backend s3")
+		}
+		repository.S3 = appconfig.S3Config{
+			Bucket:   options.bucket,
+			Prefix:   options.prefix,
+			Region:   options.region,
+			Endpoint: options.endpoint,
+		}
+	default:
+		return appconfig.RepositoryConfig{}, fmt.Errorf("unsupported backend %q", options.backend)
+	}
+	return repository, nil
+}
+
+func newRepositoryDefaultCmd(current func() appconfig.Config) *cobra.Command {
+	var unset bool
+	command := &cobra.Command{
+		Use:     "default [name]",
+		Aliases: []string{"use"},
+		Short:   "Show or persist the default repository",
+		Args:    cobra.MaximumNArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			cfg := current()
+			if unset {
+				if len(args) != 0 {
+					return errors.New("--unset cannot be combined with a repository name")
+				}
+				configFile, err := appconfig.UnsetDefaultRepository(cfg.ConfigFile)
+				if err != nil {
+					return err
+				}
+				_, err = fmt.Fprintf(cmd.OutOrStdout(), "Unset default repository in %s.\n", configFile)
+				return err
+			}
+			if len(args) == 0 {
+				if cfg.DefaultRepository == "" {
+					_, err := fmt.Fprintln(cmd.OutOrStdout(), "No default repository configured.")
+					return err
+				}
+				_, err := fmt.Fprintln(cmd.OutOrStdout(), cfg.DefaultRepository)
+				return err
+			}
+			name := args[0]
+			if _, _, err := cfg.ResolveRepository(name); err != nil {
+				return err
+			}
+			configFile, err := appconfig.SetDefaultRepository(cfg.ConfigFile, name)
+			if err != nil {
+				return err
+			}
+			_, err = fmt.Fprintf(cmd.OutOrStdout(), "Set default repository to %s in %s.\n", name, configFile)
+			return err
+		},
+	}
+	command.Flags().BoolVar(&unset, "unset", false, "remove the configured default repository")
+	return command
+}
+
+func newRepositoryRemoveCmd(current func() appconfig.Config) *cobra.Command {
+	var unsetDefault bool
+	command := &cobra.Command{
+		Use:   "remove <name>",
+		Short: "Remove a repository from the YAML configuration without deleting data",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			cfg := current()
+			name := args[0]
+			if _, _, err := cfg.ResolveRepository(name); err != nil {
+				return err
+			}
+			configFile, err := appconfig.RemoveRepository(cfg.ConfigFile, name, unsetDefault)
+			if err != nil {
+				return err
+			}
+			_, err = fmt.Fprintf(cmd.OutOrStdout(), "Removed repository %s from %s. Stored data was not deleted.\n", name, configFile)
+			return err
+		},
+	}
+	command.Flags().BoolVar(&unsetDefault, "unset-default", false, "unset the default when removing that repository")
+	return command
+}
+
+func newRepositoryDeleteCmd(service app.RepositoryService, current func() appconfig.Config) *cobra.Command {
+	var confirmed, force bool
+	command := &cobra.Command{
+		Use:   "delete <name>",
+		Short: "Permanently delete an initialized local repository and its data",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			name := args[0]
+			if !confirmed {
+				return fmt.Errorf("refusing to delete repository %q without --yes", name)
+			}
+			cfg := current()
+			request, err := repositoryRequest(cfg, name)
+			if err != nil {
+				return err
+			}
+			if cfg.ConfigFile != "" && request.Backend == "local" {
+				configPath, err := appconfig.ConfigFileForWrite(cfg.ConfigFile)
+				if err != nil {
+					return err
+				}
+				containsConfig, err := pathContains(request.Location, configPath)
+				if err != nil {
+					return err
+				}
+				if containsConfig {
+					return fmt.Errorf("refusing to delete repository %q because it contains config file %q", name, configPath)
+				}
+			}
+			if service == nil {
+				return pendingFeature("repository delete")
+			}
+			deleted, err := service.Delete(cmd.Context(), app.DeleteRepositoryRequest{
+				Repository: request,
+				Force:      force,
+			})
+			if err != nil {
+				return fmt.Errorf("delete repository: %w", err)
+			}
+			_, err = fmt.Fprintf(
+				cmd.OutOrStdout(),
+				"Deleted repository data for %s at %s.\nobjects: %d\nbytes: %d (%s)\nConfiguration was retained; use repository remove %s to remove it.\n",
+				name,
+				request.Location,
+				deleted.Objects,
+				deleted.Bytes,
+				humanBytes(deleted.Bytes),
+				name,
+			)
+			return err
+		},
+	}
+	command.Flags().BoolVar(&confirmed, "yes", false, "confirm permanent repository deletion")
+	command.Flags().BoolVar(&force, "force", false, "delete a repository that still contains archived data")
+	return command
+}
+
+func pathContains(root, candidate string) (bool, error) {
+	rootPath, err := resolvePathThroughExistingAncestor(root)
+	if err != nil {
+		return false, fmt.Errorf("resolve path %q: %w", root, err)
+	}
+	candidatePath, err := resolvePathThroughExistingAncestor(candidate)
+	if err != nil {
+		return false, fmt.Errorf("resolve path %q: %w", candidate, err)
+	}
+	relative, err := filepath.Rel(filepath.Clean(rootPath), filepath.Clean(candidatePath))
+	if err != nil {
+		return false, fmt.Errorf("compare paths %q and %q: %w", root, candidate, err)
+	}
+	return relative == "." || (relative != ".." && !strings.HasPrefix(relative, ".."+string(filepath.Separator))), nil
+}
+
+func resolvePathThroughExistingAncestor(value string) (string, error) {
+	absolute, err := filepath.Abs(value)
+	if err != nil {
+		return "", err
+	}
+	current := filepath.Clean(absolute)
+	var missing []string
+	for {
+		if _, err := os.Lstat(current); err == nil {
+			break
+		} else if !errors.Is(err, os.ErrNotExist) {
+			return "", err
+		}
+		parent := filepath.Dir(current)
+		if parent == current {
+			return "", fmt.Errorf("path %q has no existing ancestor", value)
+		}
+		missing = append(missing, filepath.Base(current))
+		current = parent
+	}
+	resolved, err := filepath.EvalSymlinks(current)
+	if err != nil {
+		return "", err
+	}
+	for index := len(missing) - 1; index >= 0; index-- {
+		resolved = filepath.Join(resolved, missing[index])
+	}
+	return filepath.Clean(resolved), nil
+}

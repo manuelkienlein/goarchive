@@ -22,10 +22,10 @@ werden können.
 
 | Bereich | Status | Umfang |
 | --- | --- | --- |
-| Lokale Repositories | Verfügbar | Initialisieren, anzeigen und prüfen |
+| Lokale Repositories | Verfügbar | Konfigurieren, initialisieren, anzeigen, prüfen und löschen |
 | Datei-Analyse | Verfügbar | Größen, Dateitypen, Formate und Duplikat-Hinweise |
 | Archiv erstellen | Verfügbar | ZIP-Parts, Metadaten und SHA-256-Prüfsummen |
-| Archiv prüfen | Verfügbar | Artifact-, ZIP-, CRC- und Datei-Prüfung |
+| Archiv prüfen/löschen | Verfügbar | Integritätsprüfung und bestätigte Löschung |
 | Wiederherstellung | Verfügbar | Dateien, Verzeichnisse, Metadaten und Symlinks |
 | S3-Backend | Geplant | Konfiguration ist modelliert, Zugriff fehlt noch |
 | Modernisierung | Geplant | CLI und Service-Schnittstellen sind vorbereitet |

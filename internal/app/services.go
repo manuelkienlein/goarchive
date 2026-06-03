@@ -33,9 +33,15 @@ type RepositoryStatus struct {
 	Bytes    int64
 }
 
+type DeleteRepositoryRequest struct {
+	Repository RepositoryRequest
+	Force      bool
+}
+
 type RepositoryService interface {
 	Initialize(context.Context, RepositoryRequest) (repository.Metadata, error)
 	Check(context.Context, RepositoryRequest) (RepositoryStatus, error)
+	Delete(context.Context, DeleteRepositoryRequest) (RepositoryStatus, error)
 }
 
 type CreateArchiveRequest struct {
@@ -76,8 +82,19 @@ type VerifyArchiveResult struct {
 	FileBytes     int64
 }
 
+type DeleteArchiveRequest struct {
+	Repository ArchiveRepository
+	ArchiveID  string
+}
+
+type DeleteArchiveResult struct {
+	Artifacts     int64
+	ArtifactBytes int64
+}
+
 type ArchiveService interface {
 	Create(context.Context, CreateArchiveRequest) (manifest.Manifest, error)
+	Delete(context.Context, DeleteArchiveRequest) (DeleteArchiveResult, error)
 	List(context.Context, ArchiveRepository) ([]manifest.Manifest, error)
 	Verify(context.Context, VerifyArchiveRequest) (VerifyArchiveResult, error)
 	Restore(context.Context, RestoreArchiveRequest) error

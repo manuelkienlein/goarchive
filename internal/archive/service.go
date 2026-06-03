@@ -139,6 +139,34 @@ func (*Service) List(ctx context.Context, target app.ArchiveRepository) ([]manif
 	return archives, nil
 }
 
+func (*Service) Delete(ctx context.Context, request app.DeleteArchiveRequest) (app.DeleteArchiveResult, error) {
+	value, archivePrefix, store, err := loadArchive(ctx, request.Repository, request.ArchiveID)
+	if err != nil {
+		return app.DeleteArchiveResult{}, err
+	}
+	if err := verifyObjectLayout(ctx, store, archivePrefix, value); err != nil {
+		return app.DeleteArchiveResult{}, err
+	}
+
+	result := app.DeleteArchiveResult{Artifacts: int64(len(value.Artifacts))}
+	for _, artifact := range value.Artifacts {
+		result.ArtifactBytes += artifact.Size
+	}
+
+	// Removing the manifest first unpublishes the archive before its data parts
+	// disappear. A failed cleanup can leave orphaned parts, but never a listed
+	// archive that appears complete while its data is already missing.
+	if err := store.Delete(ctx, path.Join(archivePrefix, "manifest.json")); err != nil {
+		return app.DeleteArchiveResult{}, fmt.Errorf("delete archive manifest: %w", err)
+	}
+	for _, artifact := range value.Artifacts {
+		if err := store.Delete(ctx, path.Join(archivePrefix, artifact.Key)); err != nil {
+			return app.DeleteArchiveResult{}, fmt.Errorf("archive %q was unpublished but deleting artifact %q failed: %w", request.ArchiveID, artifact.Key, err)
+		}
+	}
+	return result, nil
+}
+
 func validateArchiveRepository(target app.ArchiveRepository) error {
 	if strings.TrimSpace(target.Name) == "" {
 		return errors.New("repository name must not be empty")

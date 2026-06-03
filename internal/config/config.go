@@ -16,42 +16,42 @@ const envPrefix = "GOARCHIVE"
 // Config contains the application settings after Viper has merged defaults,
 // a config file, environment variables, and command-line flags.
 type Config struct {
-	LogLevel          string                      `mapstructure:"log_level"`
-	WorkingDir        string                      `mapstructure:"working_dir"`
-	DefaultRepository string                      `mapstructure:"default_repository"`
-	Repositories      map[string]RepositoryConfig `mapstructure:"repositories"`
+	LogLevel          string                      `mapstructure:"log_level" yaml:"log_level,omitempty"`
+	WorkingDir        string                      `mapstructure:"working_dir" yaml:"working_dir,omitempty"`
+	DefaultRepository string                      `mapstructure:"default_repository" yaml:"default_repository,omitempty"`
+	Repositories      map[string]RepositoryConfig `mapstructure:"repositories" yaml:"repositories,omitempty"`
 
 	// ConfigFile is the file Viper actually read. It is empty when no file was
 	// found and the application is running with defaults/environment values.
-	ConfigFile string `mapstructure:"-"`
+	ConfigFile string `mapstructure:"-" yaml:"-"`
 }
 
 // RepositoryConfig describes one logical archive repository. The backend
 // decides where objects are stored; Archive decides how data is packaged.
 type RepositoryConfig struct {
-	Description string        `mapstructure:"description"`
-	Backend     string        `mapstructure:"backend"`
-	Local       LocalConfig   `mapstructure:"local"`
-	S3          S3Config      `mapstructure:"s3"`
-	Archive     ArchiveConfig `mapstructure:"archive"`
+	Description string        `mapstructure:"description" yaml:"description,omitempty"`
+	Backend     string        `mapstructure:"backend" yaml:"backend"`
+	Local       LocalConfig   `mapstructure:"local" yaml:"local,omitempty"`
+	S3          S3Config      `mapstructure:"s3" yaml:"s3,omitempty"`
+	Archive     ArchiveConfig `mapstructure:"archive" yaml:"archive,omitempty"`
 }
 
 type LocalConfig struct {
-	Path string `mapstructure:"path"`
+	Path string `mapstructure:"path" yaml:"path,omitempty"`
 }
 
 type S3Config struct {
-	Bucket   string `mapstructure:"bucket"`
-	Prefix   string `mapstructure:"prefix"`
-	Region   string `mapstructure:"region"`
-	Endpoint string `mapstructure:"endpoint"`
+	Bucket   string `mapstructure:"bucket" yaml:"bucket,omitempty"`
+	Prefix   string `mapstructure:"prefix" yaml:"prefix,omitempty"`
+	Region   string `mapstructure:"region" yaml:"region,omitempty"`
+	Endpoint string `mapstructure:"endpoint" yaml:"endpoint,omitempty"`
 }
 
 type ArchiveConfig struct {
-	Format      string `mapstructure:"format"`
-	Compression string `mapstructure:"compression"`
-	Level       int    `mapstructure:"level"`
-	PartSize    string `mapstructure:"part_size"`
+	Format      string `mapstructure:"format" yaml:"format,omitempty"`
+	Compression string `mapstructure:"compression" yaml:"compression,omitempty"`
+	Level       int    `mapstructure:"level" yaml:"level,omitempty"`
+	PartSize    string `mapstructure:"part_size" yaml:"part_size,omitempty"`
 }
 
 // Load reads configuration with the following precedence (highest first):

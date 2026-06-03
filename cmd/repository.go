@@ -19,9 +19,13 @@ func newRepositoryCmd(service app.RepositoryService, current func() appconfig.Co
 	}
 
 	command.AddCommand(
+		newRepositoryAddCmd(service, current),
 		newRepositoryCheckCmd(service, current),
+		newRepositoryDefaultCmd(current),
+		newRepositoryDeleteCmd(service, current),
 		newRepositoryInitCmd(service, current),
 		newRepositoryListCmd(current),
+		newRepositoryRemoveCmd(current),
 		newRepositoryShowCmd(current),
 	)
 	return command

@@ -227,8 +227,9 @@ deterministisch neu starten.
   veröffentlicht die Datei danach atomar.
 - Die vollständige Vorprüfung ist standardmäßig aktiv. `--verify=false`
   überspringt sie, aber jede restaurierte Datei wird weiterhin geprüft.
-- Archive sind zunächst unveränderlich; Löschung und Retention werden später als
-  gesonderte, bewusst destructive Workflows entworfen.
+- Archive bleiben unveränderlich. Die explizite Löschung ist implementiert und
+  erfordert `--yes`; automatische Retention bleibt ein späterer, gesonderter
+  Workflow.
 
 `archive verify` prüft im vollständigen Modus Object-Layout, Artifact-Größe und
 -SHA-256 sowie jede enthaltene Datei gegen Größe, ZIP-CRC und Original-SHA-256.

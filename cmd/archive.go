@@ -14,14 +14,55 @@ import (
 func newArchiveCmd(service app.ArchiveService, current func() appconfig.Config) *cobra.Command {
 	command := &cobra.Command{
 		Use:   "archive",
-		Short: "Create, list, and verify archives",
+		Short: "Create, list, verify, and delete archives",
 	}
 
 	command.AddCommand(
 		newArchiveCreateCmd(service, current),
+		newArchiveDeleteCmd(service, current),
 		newArchiveListCmd(service, current),
 		newArchiveVerifyCmd(service, current),
 	)
+	return command
+}
+
+func newArchiveDeleteCmd(service app.ArchiveService, current func() appconfig.Config) *cobra.Command {
+	var confirmed bool
+	command := &cobra.Command{
+		Use:   "delete <archive-id>",
+		Short: "Permanently delete one archive",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if !confirmed {
+				return fmt.Errorf("refusing to delete archive %q without --yes", args[0])
+			}
+			repository, err := archiveRepository(current())
+			if err != nil {
+				return err
+			}
+			if service == nil {
+				return pendingFeature("archive delete")
+			}
+			deleted, err := service.Delete(cmd.Context(), app.DeleteArchiveRequest{
+				Repository: repository,
+				ArchiveID:  args[0],
+			})
+			if err != nil {
+				return fmt.Errorf("delete archive: %w", err)
+			}
+			_, err = fmt.Fprintf(
+				cmd.OutOrStdout(),
+				"Deleted archive %s from repository %s.\nartifacts: %d\nartifact_bytes: %d (%s)\n",
+				args[0],
+				repository.Name,
+				deleted.Artifacts,
+				deleted.ArtifactBytes,
+				humanBytes(deleted.ArtifactBytes),
+			)
+			return err
+		},
+	}
+	command.Flags().BoolVar(&confirmed, "yes", false, "confirm permanent archive deletion")
 	return command
 }
 

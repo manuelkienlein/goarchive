@@ -54,10 +54,12 @@ type PutObject struct {
 	Checksums   map[string]string
 }
 
-// Store deliberately has no delete operation yet. Retention and destructive
-// operations should be designed explicitly once immutable archives work.
+// Store exposes exact object deletion for explicit destructive workflows.
+// Callers remain responsible for confirmation, identity checks, and retention
+// policy; storage adapters only delete the validated key they receive.
 type Store interface {
 	Put(context.Context, PutObject) (ObjectInfo, error)
 	Open(context.Context, string) (io.ReadCloser, ObjectInfo, error)
 	List(context.Context, string) ([]ObjectInfo, error)
+	Delete(context.Context, string) error
 }
