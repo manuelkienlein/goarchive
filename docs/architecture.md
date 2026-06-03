@@ -9,8 +9,9 @@ liegen oder später durch S3 beziehungsweise einen S3-kompatiblen Object Store
 bereitgestellt werden.
 
 Noch nicht Teil der ersten Implementierung sind S3-Transfers, Multipart-Upload,
-echtes Packaging, Video-/Bildkonvertierung, Deduplizierung, Verschlüsselung und
-Retention. Für diese Funktionen existieren nur die Grenzen im Code.
+echtes Packaging, Video-/Bildkonvertierung, repository-weite Deduplizierung,
+Verschlüsselung und Retention. Für diese Funktionen existieren nur die Grenzen
+im Code.
 
 ## Begriffe
 
@@ -191,9 +192,21 @@ deterministisch neu starten.
 
 ## Analyse und Modernisierung
 
-`inspect stats` soll Anzahl und Größe nach Erweiterung, MIME-Typ und erkannten
-Formaten ausgeben. Formaterkennung sollte Magic Bytes beziehungsweise
-format-spezifische Parser verwenden und nicht nur Dateiendungen vertrauen.
+`inspect stats` gibt bereits Anzahl und Größe nach Erweiterung aus. Optional
+werden Dateien vollständig mit SHA-256 gelesen und checksum-identische
+Duplikate sowie deren einsparbare Größe ausgewiesen. Das ist nur eine Analyse;
+es werden keine Dateien verändert oder gelöscht.
+
+`inspect formats` erkennt grundlegende Formate anhand von Magic Bytes und
+format-spezifischen Containermerkmalen statt nur anhand der Endung. Unterstützt
+werden unter anderem verbreitete Bild-, Audio-, Video-, Kompressions- und
+Archivsignaturen sowie ZIP-basierte Container wie DOCX, XLSX, PPTX, ODF, EPUB,
+JAR und APK. Unbekannte Inhalte bleiben ausdrücklich `unknown`.
+
+Der Scanner behandelt überlappende Eingabepfade nur einmal. Symlinks werden
+gezählt, standardmäßig aber nicht verfolgt. `--follow-symlinks` aktiviert das
+Folgen mit einer Erkennung bereits besuchter Verzeichnisse, damit Zyklen nicht
+endlos traversiert werden.
 
 Modernisierung ist ein eigener Workflow und verändert niemals still das
 Quellmaterial:
@@ -212,7 +225,7 @@ liefern, statt pauschal jedes Legacy-Format zu ersetzen.
 
 ## Empfohlene Umsetzungsschritte
 
-1. Lokalen Scanner und `inspect stats` implementieren.
+1. ~~Lokalen Scanner und `inspect stats/formats` implementieren.~~
 2. Lokales Repository mit `repository.json` initialisieren und prüfen.
 3. ZIP-Packager, Manifest-Erzeugung und `archive create` lokal implementieren.
 4. Lokales `verify` und sicheres `restore` implementieren.

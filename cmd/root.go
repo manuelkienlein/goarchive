@@ -6,6 +6,7 @@ import (
 
 	"GoArchive/internal/app"
 	appconfig "GoArchive/internal/config"
+	"GoArchive/internal/inspection"
 
 	"github.com/spf13/cobra"
 )
@@ -18,12 +19,14 @@ func Execute() error {
 // NewRootCmd builds a new command tree. Keeping construction in a function
 // makes commands easy to test without sharing global state.
 func NewRootCmd(out, errOut io.Writer) *cobra.Command {
-	return NewRootCmdWithServices(out, errOut, app.Services{})
+	return NewRootCmdWithServices(out, errOut, app.Services{
+		Inspector: inspection.New(),
+	})
 }
 
 // NewRootCmdWithServices wires use-case implementations into the CLI. The
-// default executable currently passes empty services while the command and
-// domain scaffolding is being built.
+// default executable currently provides the local inspection service; archive
+// and modernization services are added as their implementations become ready.
 func NewRootCmdWithServices(out, errOut io.Writer, services app.Services) *cobra.Command {
 	var (
 		configFile string

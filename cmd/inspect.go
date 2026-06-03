@@ -38,13 +38,35 @@ func newInspectStatsCmd(service app.InspectionService) *cobra.Command {
 				return fmt.Errorf("inspect statistics: %w", err)
 			}
 
-			if _, err := fmt.Fprintf(cmd.OutOrStdout(), "files: %d\ndirectories: %d\nbytes: %d\n", stats.Files, stats.Directories, stats.Bytes); err != nil {
+			if _, err := fmt.Fprintf(
+				cmd.OutOrStdout(),
+				"files: %d\ndirectories: %d\nsymlinks: %d\nother: %d\nbytes: %d (%s)\n",
+				stats.Files,
+				stats.Directories,
+				stats.Symlinks,
+				stats.Other,
+				stats.Bytes,
+				humanBytes(stats.Bytes),
+			); err != nil {
 				return err
+			}
+			if request.Checksums {
+				if _, err := fmt.Fprintf(
+					cmd.OutOrStdout(),
+					"hashed_files: %d\nduplicate_files: %d\nduplicate_bytes: %d (%s)\n",
+					stats.HashedFiles,
+					stats.DuplicateFiles,
+					stats.DuplicateBytes,
+					humanBytes(stats.DuplicateBytes),
+				); err != nil {
+					return err
+				}
 			}
 			return writeExtensionGroups(cmd, stats.ByExtension)
 		},
 	}
-	addInspectFlags(command, &request)
+	addTraversalFlags(command, &request)
+	command.Flags().BoolVar(&request.Checksums, "checksums", false, "calculate SHA-256 checksums and duplicate statistics")
 	return command
 }
 
@@ -64,26 +86,30 @@ func newInspectFormatsCmd(service app.InspectionService) *cobra.Command {
 				return fmt.Errorf("inspect formats: %w", err)
 			}
 
-			sort.Slice(formats, func(i, j int) bool { return formats[i].Bytes > formats[j].Bytes })
+			sort.Slice(formats, func(i, j int) bool {
+				if formats[i].Bytes == formats[j].Bytes {
+					return formats[i].Format < formats[j].Format
+				}
+				return formats[i].Bytes > formats[j].Bytes
+			})
 			writer := tabwriter.NewWriter(cmd.OutOrStdout(), 0, 4, 2, ' ', 0)
-			if _, err := fmt.Fprintln(writer, "FORMAT\tFILES\tBYTES"); err != nil {
+			if _, err := fmt.Fprintln(writer, "FORMAT\tMEDIA TYPE\tFILES\tBYTES\tSIZE"); err != nil {
 				return err
 			}
 			for _, group := range formats {
-				if _, err := fmt.Fprintf(writer, "%s\t%d\t%d\n", group.Format, group.Files, group.Bytes); err != nil {
+				if _, err := fmt.Fprintf(writer, "%s\t%s\t%d\t%d\t%s\n", group.Format, group.MediaType, group.Files, group.Bytes, humanBytes(group.Bytes)); err != nil {
 					return err
 				}
 			}
 			return writer.Flush()
 		},
 	}
-	addInspectFlags(command, &request)
+	addTraversalFlags(command, &request)
 	return command
 }
 
-func addInspectFlags(command *cobra.Command, request *app.InspectRequest) {
+func addTraversalFlags(command *cobra.Command, request *app.InspectRequest) {
 	command.Flags().BoolVar(&request.FollowSymlinks, "follow-symlinks", false, "follow symbolic links")
-	command.Flags().BoolVar(&request.Checksums, "checksums", false, "calculate SHA-256 checksums")
 }
 
 func writeExtensionGroups(cmd *cobra.Command, groups map[string]app.FileGroup) error {
@@ -98,14 +124,28 @@ func writeExtensionGroups(cmd *cobra.Command, groups map[string]app.FileGroup) e
 	sort.Strings(extensions)
 
 	writer := tabwriter.NewWriter(cmd.OutOrStdout(), 0, 4, 2, ' ', 0)
-	if _, err := fmt.Fprintln(writer, "\nEXTENSION\tFILES\tBYTES"); err != nil {
+	if _, err := fmt.Fprintln(writer, "\nEXTENSION\tFILES\tBYTES\tSIZE"); err != nil {
 		return err
 	}
 	for _, extension := range extensions {
 		group := groups[extension]
-		if _, err := fmt.Fprintf(writer, "%s\t%d\t%d\n", extension, group.Files, group.Bytes); err != nil {
+		if _, err := fmt.Fprintf(writer, "%s\t%d\t%d\t%s\n", extension, group.Files, group.Bytes, humanBytes(group.Bytes)); err != nil {
 			return err
 		}
 	}
 	return writer.Flush()
+}
+
+func humanBytes(value int64) string {
+	const unit = int64(1024)
+	if value < unit {
+		return fmt.Sprintf("%d B", value)
+	}
+
+	divisor, exponent := unit, 0
+	for quotient := value / unit; quotient >= unit && exponent < 5; quotient /= unit {
+		divisor *= unit
+		exponent++
+	}
+	return fmt.Sprintf("%.1f %ciB", float64(value)/float64(divisor), "KMGTPE"[exponent])
 }
