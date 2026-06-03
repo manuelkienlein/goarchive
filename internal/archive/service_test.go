@@ -98,6 +98,27 @@ func TestServiceCreateAndListLocalArchive(t *testing.T) {
 	if zipContents[path.Join(sourcePrefix, "a.txt")] != "hello" || zipContents[path.Join(sourcePrefix, "sub/b.bin")] != "world!" {
 		t.Errorf("ZIP contents = %#v", zipContents)
 	}
+	verified, err := service.Verify(context.Background(), app.VerifyArchiveRequest{
+		Repository: target,
+		ArchiveID:  created.ArchiveID,
+	})
+	if err != nil {
+		t.Fatalf("Verify() error = %v", err)
+	}
+	if verified.Artifacts != 2 || verified.Files != 2 || verified.FileBytes != 11 || verified.ArtifactBytes == 0 {
+		t.Errorf("Verify() result = %#v", verified)
+	}
+	artifactsOnly, err := service.Verify(context.Background(), app.VerifyArchiveRequest{
+		Repository:    target,
+		ArchiveID:     created.ArchiveID,
+		ArtifactsOnly: true,
+	})
+	if err != nil {
+		t.Fatalf("Verify(artifacts only) error = %v", err)
+	}
+	if artifactsOnly.Artifacts != 2 || artifactsOnly.Files != 0 {
+		t.Errorf("Verify(artifacts only) result = %#v", artifactsOnly)
+	}
 	if _, err := store.Put(context.Background(), repository.PutObject{
 		Key:  "archives/2026/08/incomplete/data/part-0001.zip",
 		Body: strings.NewReader("orphan"),
@@ -112,6 +133,173 @@ func TestServiceCreateAndListLocalArchive(t *testing.T) {
 	}
 	if len(archives) != 1 || archives[0].ArchiveID != created.ArchiveID {
 		t.Errorf("List() = %#v", archives)
+	}
+}
+
+func TestServiceVerifyDetectsTamperedArtifact(t *testing.T) {
+	base := t.TempDir()
+	repositoryRoot := filepath.Join(base, "repository")
+	target := initializeArchiveRepository(t, repositoryRoot)
+	source := filepath.Join(base, "source.txt")
+	writeArchiveTestFile(t, source, []byte("original contents"))
+
+	created, err := NewService().Create(context.Background(), app.CreateArchiveRequest{
+		Repository: target,
+		Paths:      []string{source},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	artifactPath := storedArtifactPath(repositoryRoot, created, created.Artifacts[0].Key)
+	data, err := os.ReadFile(artifactPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data[len(data)/2] ^= 0xff
+	if err := os.WriteFile(artifactPath, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	_, err = NewService().Verify(context.Background(), app.VerifyArchiveRequest{
+		Repository: target,
+		ArchiveID:  created.ArchiveID,
+	})
+	if err == nil || !strings.Contains(err.Error(), "sha256") {
+		t.Fatalf("Verify() error = %v, want checksum error", err)
+	}
+}
+
+func TestServiceRestoreFilesDirectoriesAndSymlinks(t *testing.T) {
+	base := t.TempDir()
+	repositoryRoot := filepath.Join(base, "repository")
+	target := initializeArchiveRepository(t, repositoryRoot)
+	source := filepath.Join(base, "source")
+	if err := os.MkdirAll(filepath.Join(source, "empty"), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	writeArchiveTestFile(t, filepath.Join(source, "nested", "file.txt"), []byte("restored data"))
+	hasSymlink := os.Symlink("nested/file.txt", filepath.Join(source, "link")) == nil
+
+	created, err := NewService().Create(context.Background(), app.CreateArchiveRequest{
+		Repository: target,
+		Paths:      []string{source},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	restoreRoot := filepath.Join(base, "restored")
+	request := app.RestoreArchiveRequest{
+		Repository: target,
+		ArchiveID:  created.ArchiveID,
+		TargetDir:  restoreRoot,
+		Verify:     true,
+	}
+	service := NewService()
+	if err := service.Restore(context.Background(), request); err != nil {
+		t.Fatalf("Restore() error = %v", err)
+	}
+
+	restoredSource := filepath.Join(restoreRoot, filepath.Base(source))
+	data, err := os.ReadFile(filepath.Join(restoredSource, "nested", "file.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(data) != "restored data" {
+		t.Errorf("restored contents = %q", data)
+	}
+	if info, err := os.Stat(filepath.Join(restoredSource, "empty")); err != nil || !info.IsDir() {
+		t.Errorf("empty directory was not restored: %v", err)
+	}
+	if hasSymlink {
+		info, err := os.Lstat(filepath.Join(restoredSource, "link"))
+		if err != nil || info.Mode()&os.ModeSymlink == 0 {
+			t.Errorf("symlink was not restored: %v", err)
+		}
+	}
+
+	if err := service.Restore(context.Background(), request); err == nil || !strings.Contains(err.Error(), "already exists") {
+		t.Fatalf("second Restore() error = %v, want existing-target error", err)
+	}
+	if err := os.WriteFile(filepath.Join(restoredSource, "nested", "file.txt"), []byte("changed"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	request.Overwrite = true
+	if err := service.Restore(context.Background(), request); err != nil {
+		t.Fatalf("Restore(overwrite) error = %v", err)
+	}
+	data, err = os.ReadFile(filepath.Join(restoredSource, "nested", "file.txt"))
+	if err != nil || string(data) != "restored data" {
+		t.Errorf("overwrite contents = %q, error = %v", data, err)
+	}
+}
+
+func TestServiceRestoreRejectsSymlinkInTargetPath(t *testing.T) {
+	base := t.TempDir()
+	target := initializeArchiveRepository(t, filepath.Join(base, "repository"))
+	source := filepath.Join(base, "source")
+	writeArchiveTestFile(t, filepath.Join(source, "file.txt"), []byte("data"))
+	created, err := NewService().Create(context.Background(), app.CreateArchiveRequest{Repository: target, Paths: []string{source}})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	restoreRoot := filepath.Join(base, "restore")
+	outside := filepath.Join(base, "outside")
+	if err := os.MkdirAll(restoreRoot, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(outside, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, filepath.Join(restoreRoot, filepath.Base(source))); err != nil {
+		t.Skipf("symlinks are not available: %v", err)
+	}
+
+	err = NewService().Restore(context.Background(), app.RestoreArchiveRequest{
+		Repository: target,
+		ArchiveID:  created.ArchiveID,
+		TargetDir:  restoreRoot,
+		Verify:     true,
+		Overwrite:  true,
+	})
+	if err == nil || !strings.Contains(err.Error(), "non-directory") {
+		t.Fatalf("Restore() error = %v, want symlink conflict", err)
+	}
+	if _, err := os.Stat(filepath.Join(outside, "file.txt")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("restore escaped through target symlink")
+	}
+}
+
+func TestServiceRestoreRejectsRepositoryTarget(t *testing.T) {
+	base := t.TempDir()
+	repositoryRoot := filepath.Join(base, "repository")
+	target := initializeArchiveRepository(t, repositoryRoot)
+	source := filepath.Join(base, "source.txt")
+	writeArchiveTestFile(t, source, []byte("data"))
+	created, err := NewService().Create(context.Background(), app.CreateArchiveRequest{Repository: target, Paths: []string{source}})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	err = NewService().Restore(context.Background(), app.RestoreArchiveRequest{
+		Repository: target,
+		ArchiveID:  created.ArchiveID,
+		TargetDir:  filepath.Join(repositoryRoot, "restore"),
+		Verify:     true,
+	})
+	if err == nil || !strings.Contains(err.Error(), "overlaps repository root") {
+		t.Fatalf("Restore() error = %v, want repository overlap", err)
+	}
+}
+
+func TestServiceVerifyRejectsInvalidArchiveID(t *testing.T) {
+	target := app.ArchiveRepository{Name: "local-main", Backend: "local", Location: t.TempDir(), Format: "zip"}
+	_, err := NewService().Verify(context.Background(), app.VerifyArchiveRequest{
+		Repository: target,
+		ArchiveID:  "../../outside",
+	})
+	if err == nil || !strings.Contains(err.Error(), "invalid archive id") {
+		t.Fatalf("Verify() error = %v, want invalid id", err)
 	}
 }
 
@@ -280,4 +468,9 @@ func readZIPContents(t *testing.T, filePath string, result map[string]string) {
 		}
 		result[file.Name] = string(contents)
 	}
+}
+
+func storedArtifactPath(repositoryRoot string, value manifest.Manifest, artifactKey string) string {
+	prefix := path.Join("archives", value.CreatedAt.Format("2006"), value.CreatedAt.Format("01"), value.ArchiveID)
+	return filepath.Join(repositoryRoot, filepath.FromSlash(path.Join(prefix, artifactKey)))
 }

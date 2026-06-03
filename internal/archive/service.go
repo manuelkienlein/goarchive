@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"path"
+	"regexp"
 	"sort"
 	"strings"
 	"time"
@@ -21,6 +22,8 @@ import (
 )
 
 const maxManifestReadSize = 64 * 1024 * 1024
+
+var archiveIDPattern = regexp.MustCompile(`^[0-9]{8}T[0-9]{6}Z-[0-9a-f]{12}$`)
 
 type Service struct {
 	now func() time.Time
@@ -123,7 +126,7 @@ func (*Service) List(ctx context.Context, target app.ArchiveRepository) ([]manif
 		if path.Base(object.Key) != "manifest.json" {
 			continue
 		}
-		value, err := readManifest(ctx, store, object)
+		value, err := readManifest(ctx, store, object.Key)
 		if err != nil {
 			return nil, err
 		}
@@ -134,14 +137,6 @@ func (*Service) List(ctx context.Context, target app.ArchiveRepository) ([]manif
 	}
 	sort.Slice(archives, func(i, j int) bool { return archives[i].CreatedAt.Before(archives[j].CreatedAt) })
 	return archives, nil
-}
-
-func (*Service) Verify(context.Context, app.ArchiveRepository, string) error {
-	return fmt.Errorf("archive verify: %w", app.ErrNotImplemented)
-}
-
-func (*Service) Restore(context.Context, app.RestoreArchiveRequest) error {
-	return fmt.Errorf("restore: %w", app.ErrNotImplemented)
 }
 
 func validateArchiveRepository(target app.ArchiveRepository) error {
@@ -182,32 +177,67 @@ func publishManifest(ctx context.Context, store *localrepo.Store, archivePrefix 
 	return nil
 }
 
-func readManifest(ctx context.Context, store *localrepo.Store, object repository.ObjectInfo) (manifest.Manifest, error) {
-	if object.Size > maxManifestReadSize {
-		return manifest.Manifest{}, fmt.Errorf("manifest %q is too large: %d bytes", object.Key, object.Size)
-	}
-	reader, _, err := store.Open(ctx, object.Key)
+func readManifest(ctx context.Context, store *localrepo.Store, key string) (manifest.Manifest, error) {
+	reader, info, err := store.Open(ctx, key)
 	if err != nil {
 		return manifest.Manifest{}, err
 	}
 	defer reader.Close()
+	if info.Size > maxManifestReadSize {
+		return manifest.Manifest{}, fmt.Errorf("manifest %q is too large: %d bytes", key, info.Size)
+	}
 
 	var value manifest.Manifest
 	decoder := json.NewDecoder(io.LimitReader(reader, maxManifestReadSize+1))
 	if err := decoder.Decode(&value); err != nil {
-		return manifest.Manifest{}, fmt.Errorf("decode manifest %q: %w", object.Key, err)
+		return manifest.Manifest{}, fmt.Errorf("decode manifest %q: %w", key, err)
 	}
 	var trailing any
 	if err := decoder.Decode(&trailing); !errors.Is(err, io.EOF) {
 		if err == nil {
-			return manifest.Manifest{}, fmt.Errorf("decode manifest %q: unexpected trailing JSON value", object.Key)
+			return manifest.Manifest{}, fmt.Errorf("decode manifest %q: unexpected trailing JSON value", key)
 		}
-		return manifest.Manifest{}, fmt.Errorf("decode manifest %q: %w", object.Key, err)
+		return manifest.Manifest{}, fmt.Errorf("decode manifest %q: %w", key, err)
 	}
 	if err := value.Validate(); err != nil {
-		return manifest.Manifest{}, fmt.Errorf("validate manifest %q: %w", object.Key, err)
+		return manifest.Manifest{}, fmt.Errorf("validate manifest %q: %w", key, err)
 	}
 	return value, nil
+}
+
+func loadArchive(
+	ctx context.Context,
+	target app.ArchiveRepository,
+	archiveID string,
+) (manifest.Manifest, string, *localrepo.Store, error) {
+	if err := validateArchiveRepository(target); err != nil {
+		return manifest.Manifest{}, "", nil, err
+	}
+	if target.Backend != "local" {
+		return manifest.Manifest{}, "", nil, fmt.Errorf("read archive using backend %q: %w", target.Backend, app.ErrNotImplemented)
+	}
+	if !archiveIDPattern.MatchString(archiveID) {
+		return manifest.Manifest{}, "", nil, fmt.Errorf("invalid archive id %q", archiveID)
+	}
+	if _, err := localrepo.NewService().Check(ctx, repositoryRequest(target)); err != nil {
+		return manifest.Manifest{}, "", nil, fmt.Errorf("check repository before reading archive: %w", err)
+	}
+	store, err := localrepo.NewStore(target.Location)
+	if err != nil {
+		return manifest.Manifest{}, "", nil, err
+	}
+	prefix := path.Join("archives", archiveID[:4], archiveID[4:6], archiveID)
+	value, err := readManifest(ctx, store, path.Join(prefix, "manifest.json"))
+	if err != nil {
+		return manifest.Manifest{}, "", nil, err
+	}
+	if value.ArchiveID != archiveID {
+		return manifest.Manifest{}, "", nil, fmt.Errorf("manifest archive_id is %q, expected %q", value.ArchiveID, archiveID)
+	}
+	if value.Repository != target.Name {
+		return manifest.Manifest{}, "", nil, fmt.Errorf("manifest belongs to repository %q, expected %q", value.Repository, target.Name)
+	}
+	return value, prefix, store, nil
 }
 
 func newArchiveID(createdAt time.Time) (string, error) {

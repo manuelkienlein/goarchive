@@ -17,6 +17,9 @@ go run . repository init local-main
 go run . repository check local-main
 go run . archive create ./photos ./documents --name first-backup
 go run . archive list
+go run . archive verify <archive-id>
+go run . archive verify <archive-id> --artifacts-only
+go run . restore <archive-id> --target ./restored
 go run . inspect stats ./photos
 go run . inspect stats ./photos --checksums
 go run . inspect formats ./photos
@@ -54,8 +57,9 @@ goarchive
 └── version
 ```
 
-`repository init/check/list/show`, `archive create/list`, `config`, `version`
-sowie `inspect stats/formats` funktionieren bereits. `repository init`
+`repository init/check/list/show`, `archive create/list/verify`, `restore`,
+`config`, `version` sowie `inspect stats/formats` funktionieren bereits.
+`repository init`
 initialisiert eine konfigurierte lokale Destination mit einer versionierten
 `repository.json`. `repository check` validiert Identität, Metadaten und das
 lokale Object-Layout. Relative Repository-Pfade werden relativ zur Config-Datei
@@ -68,16 +72,27 @@ Symlinks werden nicht verfolgt. `manifest.json` wird als letzter Commit-Schritt
 geschrieben; `archive list` zeigt nur Archive mit einem vollständigen, gültigen
 Manifest.
 
+`archive verify` prüft standardmäßig zuerst die SHA-256-Checksums der
+gespeicherten ZIP-Parts und anschließend ZIP-Struktur, CRC sowie SHA-256 jeder
+Originaldatei. `--artifacts-only` beschränkt die Prüfung auf Manifest und
+gespeicherte Parts, ohne deren Inhalte zu dekomprimieren.
+
+`restore` validiert standardmäßig das vollständige Archiv, prüft alle
+Datei-Checksums beim Schreiben erneut und veröffentlicht Dateien atomar. Bereits
+vorhandene Dateien oder Symlinks werden nur mit `--overwrite` ersetzt. Symlinks
+aus dem Archiv werden erst nach allen regulären Dateien erstellt. Mit
+`--verify=false` kann die vollständige Vorprüfung übersprungen werden; die
+Checksums der tatsächlich restaurierten Dateien bleiben trotzdem verpflichtend.
+
 Der lokale Scanner zählt Dateien, Verzeichnisse und Symlinks, gruppiert Größen
 nach Endung und erkennt grundlegende Formate anhand ihres Inhalts. Mit
 `--checksums` werden SHA-256-Prüfsummen gelesen und mögliche Duplikate
 ausgewiesen. Überlappende Eingabepfade werden nur einmal gezählt; Symlinks werden
 nur mit `--follow-symlinks` verfolgt.
 
-`archive verify`, Restore und Modernisierung sind bis zu testbaren
-Service-Interfaces verdrahtet und geben momentan eine eindeutige
-`not implemented`-Meldung zurück. S3 und externe Konverter sind noch nicht
-eingebunden.
+Modernisierung ist bis zu testbaren Service-Interfaces verdrahtet und gibt
+momentan eine eindeutige `not implemented`-Meldung zurück. S3 und externe
+Konverter sind noch nicht eingebunden.
 
 Das geplante Repository-Layout, Manifest-Schema, Sicherheitsentscheidungen und
 die Roadmap stehen in [`docs/architecture.md`](docs/architecture.md).
