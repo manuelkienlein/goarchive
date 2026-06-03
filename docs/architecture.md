@@ -125,16 +125,16 @@ bei der Prüfung zu einem Fehler.
 
 ## Manifest
 
-Das Schema beginnt bei Version 1. Dateipfade im Archiv sind immer relative,
-bereinigte Slash-Pfade. Absolute Pfade sowie `..` werden bereits vom Modell
-abgelehnt, damit ein manipuliertes Manifest beim Restore nicht aus dem
-Zielverzeichnis schreiben kann.
+Neue Manifeste verwenden Schema-Version 2. Dateipfade im Archiv sind immer
+relative, bereinigte Slash-Pfade. Absolute Pfade sowie `..` werden bereits vom
+Modell abgelehnt, damit ein manipuliertes Manifest beim Restore nicht aus dem
+Zielverzeichnis schreiben kann. Version-1-Manifeste bleiben lesbar.
 
 Verkürztes Beispiel:
 
 ```json
 {
-  "schema_version": 1,
+  "schema_version": 2,
   "archive_id": "20260826T120000Z-a1b2c3",
   "repository": "local-main",
   "created_at": "2026-08-26T12:00:00Z",
@@ -160,6 +160,8 @@ Verkürztes Beispiel:
       "modified_at": "2026-08-25T09:15:00Z",
       "media_type": "image/jpeg",
       "format": "jpeg",
+      "artifact": "data/part-0001.zip",
+      "artifact_path": "photos/2026/image.jpg",
       "checksums": { "sha256": "..." }
     }
   ],
@@ -177,9 +179,16 @@ Artifact-Prüfsumme bezieht sich auf die tatsächlich gespeicherten Bytes. Damit
 kann `verify` wahlweise günstig nur Pakete oder vollständig auch alle
 enthaltenen Dateien prüfen.
 
+Seit Version 2 referenziert jede reguläre Datei über `artifact` genau ein
+Datenpaket und über `artifact_path` ihren Namen innerhalb dieses Pakets. Verify
+und Restore können diese Zuordnung dadurch direkt prüfen; ein späterer
+selektiver Restore muss nur das benötigte Part öffnen. Für Version-1-Manifeste
+bleibt der frühere Namensabgleich als Kompatibilitätspfad erhalten.
+
 Bei Archiven mit Millionen Dateien kann ein einzelnes JSON-Manifest zu groß
-werden. Version 1 bleibt bewusst einfach. Später sind ein kompakter Index oder
-ein geshardetes/streambares Manifest möglich, ohne alte Manifeste zu ändern.
+werden. Das aktuelle Schema bleibt bewusst einfach. Später sind ein kompakter
+Index oder ein geshardetes/streambares Manifest möglich, ohne alte Manifeste zu
+ändern.
 
 ## Archivierungsablauf
 

@@ -21,11 +21,13 @@ func TestManifestJSONRoundTrip(t *testing.T) {
 			Checksums: map[string]string{"sha256": "abc"},
 		}},
 		Entries: []Entry{{
-			Path:       "photos/image.jpg",
-			Type:       EntryTypeFile,
-			Size:       42,
-			ModifiedAt: time.Date(2026, 8, 25, 9, 0, 0, 0, time.UTC),
-			Checksums:  map[string]string{"sha256": "def"},
+			Path:         "photos/image.jpg",
+			Type:         EntryTypeFile,
+			Size:         42,
+			ModifiedAt:   time.Date(2026, 8, 25, 9, 0, 0, 0, time.UTC),
+			Artifact:     "data/part-0001.zip",
+			ArtifactPath: "photos/image.jpg",
+			Checksums:    map[string]string{"sha256": "def"},
 		}},
 	}
 
@@ -40,7 +42,7 @@ func TestManifestJSONRoundTrip(t *testing.T) {
 	if err := got.Validate(); err != nil {
 		t.Fatalf("Validate() error = %v", err)
 	}
-	if got.Entries[0].Checksums["sha256"] != "def" {
+	if got.Entries[0].Checksums["sha256"] != "def" || got.Entries[0].Artifact != "data/part-0001.zip" {
 		t.Errorf("round-tripped manifest = %#v", got)
 	}
 }
@@ -66,9 +68,10 @@ func TestManifestRejectsDuplicateEntryPath(t *testing.T) {
 		ArchiveID:     "archive-1",
 		Repository:    "local-main",
 		CreatedAt:     time.Now(),
+		Artifacts:     []Artifact{validTestArtifact("data/part-0001.zip")},
 		Entries: []Entry{
-			{Path: "file.txt", Type: EntryTypeFile, Checksums: map[string]string{"sha256": "one"}},
-			{Path: "file.txt", Type: EntryTypeFile, Checksums: map[string]string{"sha256": "two"}},
+			{Path: "file.txt", Type: EntryTypeFile, Artifact: "data/part-0001.zip", ArtifactPath: "file.txt", Checksums: map[string]string{"sha256": "one"}},
+			{Path: "file.txt", Type: EntryTypeFile, Artifact: "data/part-0001.zip", ArtifactPath: "other.txt", Checksums: map[string]string{"sha256": "two"}},
 		},
 	}
 
@@ -84,14 +87,81 @@ func TestManifestRejectsFileAsParent(t *testing.T) {
 		ArchiveID:     "archive-1",
 		Repository:    "local-main",
 		CreatedAt:     time.Now(),
+		Artifacts:     []Artifact{validTestArtifact("data/part-0001.zip")},
 		Entries: []Entry{
-			{Path: "parent", Type: EntryTypeFile, Checksums: map[string]string{"sha256": "one"}},
-			{Path: "parent/child", Type: EntryTypeFile, Checksums: map[string]string{"sha256": "two"}},
+			{Path: "parent", Type: EntryTypeFile, Artifact: "data/part-0001.zip", ArtifactPath: "parent", Checksums: map[string]string{"sha256": "one"}},
+			{Path: "parent/child", Type: EntryTypeFile, Artifact: "data/part-0001.zip", ArtifactPath: "parent/child", Checksums: map[string]string{"sha256": "two"}},
 		},
 	}
 
 	err := value.Validate()
 	if err == nil || !strings.Contains(err.Error(), "non-directory parent") {
 		t.Fatalf("Validate() error = %v, want hierarchy error", err)
+	}
+}
+
+func TestManifestRequiresArtifactLocationForCurrentSchema(t *testing.T) {
+	value := Manifest{
+		SchemaVersion: CurrentSchemaVersion,
+		ArchiveID:     "archive-1",
+		Repository:    "local-main",
+		CreatedAt:     time.Now(),
+		Artifacts:     []Artifact{validTestArtifact("data/part-0001.zip")},
+		Entries: []Entry{{
+			Path:      "file.txt",
+			Type:      EntryTypeFile,
+			Checksums: map[string]string{"sha256": "one"},
+		}},
+	}
+
+	err := value.Validate()
+	if err == nil || !strings.Contains(err.Error(), "artifact") {
+		t.Fatalf("Validate() error = %v, want artifact reference error", err)
+	}
+}
+
+func TestManifestRejectsDuplicatePathWithinArtifact(t *testing.T) {
+	value := Manifest{
+		SchemaVersion: CurrentSchemaVersion,
+		ArchiveID:     "archive-1",
+		Repository:    "local-main",
+		CreatedAt:     time.Now(),
+		Artifacts:     []Artifact{validTestArtifact("data/part-0001.zip")},
+		Entries: []Entry{
+			{Path: "one.txt", Type: EntryTypeFile, Artifact: "data/part-0001.zip", ArtifactPath: "shared.txt", Checksums: map[string]string{"sha256": "one"}},
+			{Path: "two.txt", Type: EntryTypeFile, Artifact: "data/part-0001.zip", ArtifactPath: "shared.txt", Checksums: map[string]string{"sha256": "two"}},
+		},
+	}
+
+	err := value.Validate()
+	if err == nil || !strings.Contains(err.Error(), "also used") {
+		t.Fatalf("Validate() error = %v, want duplicate artifact path error", err)
+	}
+}
+
+func TestManifestAcceptsLegacySchemaWithoutArtifactLocation(t *testing.T) {
+	value := Manifest{
+		SchemaVersion: LegacySchemaVersion,
+		ArchiveID:     "archive-1",
+		Repository:    "local-main",
+		CreatedAt:     time.Now(),
+		Artifacts:     []Artifact{validTestArtifact("data/part-0001.zip")},
+		Entries: []Entry{{
+			Path:      "file.txt",
+			Type:      EntryTypeFile,
+			Checksums: map[string]string{"sha256": "one"},
+		}},
+	}
+
+	if err := value.Validate(); err != nil {
+		t.Fatalf("Validate() error = %v for legacy schema", err)
+	}
+}
+
+func validTestArtifact(key string) Artifact {
+	return Artifact{
+		Key:       key,
+		Format:    "zip",
+		Checksums: map[string]string{"sha256": "artifact"},
 	}
 }

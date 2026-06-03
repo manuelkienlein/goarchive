@@ -49,9 +49,18 @@ func processArchiveFiles(
 	result *app.VerifyArchiveResult,
 ) error {
 	files := make(map[string]manifest.Entry)
+	filesByArtifact := make(map[string]map[string]manifest.Entry)
 	for _, entry := range value.Entries {
 		if entry.Type == manifest.EntryTypeFile {
 			files[entry.Path] = entry
+			if value.SchemaVersion >= manifest.CurrentSchemaVersion {
+				entries := filesByArtifact[entry.Artifact]
+				if entries == nil {
+					entries = make(map[string]manifest.Entry)
+					filesByArtifact[entry.Artifact] = entries
+				}
+				entries[entry.ArtifactPath] = entry
+			}
 		}
 	}
 	seen := make(map[string]struct{}, len(files))
@@ -92,21 +101,25 @@ func processArchiveFiles(
 			file.Close()
 			return fmt.Errorf("open ZIP artifact %q: %w", artifact.Key, err)
 		}
+		expectedFiles := files
+		if value.SchemaVersion >= manifest.CurrentSchemaVersion {
+			expectedFiles = filesByArtifact[artifact.Key]
+		}
 		for _, zipped := range reader.File {
-			entry, exists := files[zipped.Name]
+			entry, exists := expectedFiles[zipped.Name]
 			if !exists {
 				file.Close()
 				return fmt.Errorf("artifact %q contains unexpected ZIP entry %q", artifact.Key, zipped.Name)
 			}
-			if _, duplicate := seen[zipped.Name]; duplicate {
+			if _, duplicate := seen[entry.Path]; duplicate {
 				file.Close()
-				return fmt.Errorf("ZIP entry %q occurs more than once", zipped.Name)
+				return fmt.Errorf("manifest file %q occurs more than once in its artifacts", entry.Path)
 			}
 			if zipped.UncompressedSize64 > math.MaxInt64 || int64(zipped.UncompressedSize64) != entry.Size {
 				file.Close()
 				return fmt.Errorf("ZIP entry %q has size %d, expected %d", zipped.Name, zipped.UncompressedSize64, entry.Size)
 			}
-			seen[zipped.Name] = struct{}{}
+			seen[entry.Path] = struct{}{}
 			if err := process(entry, zipped); err != nil {
 				file.Close()
 				return err

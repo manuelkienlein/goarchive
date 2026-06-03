@@ -36,6 +36,7 @@ werden können.
 - Symlinks werden standardmäßig nicht verfolgt, sondern als Symlinks im
   Manifest gespeichert.
 - Jedes ZIP-Part und jede reguläre Datei erhält eine SHA-256-Prüfsumme.
+- Jeder Datei-Eintrag verweist auf sein ZIP-Part und seinen Pfad darin.
 - Das Manifest wird zuletzt geschrieben und markiert dadurch ein vollständiges
   Archiv.
 - Ein Restore schreibt reguläre Dateien atomar und überschreibt bestehende

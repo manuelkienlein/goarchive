@@ -51,6 +51,7 @@ Es enthält:
 - Quellen und deren eindeutige Präfixe im Archiv,
 - alle ZIP-Parts mit Größe, Format, Kompression und SHA-256,
 - alle Dateien, Verzeichnisse und Symlinks,
+- für jede Datei das zugehörige Artifact und den Eintragspfad darin,
 - für Dateien Größe, Modus, Zeitstempel, Format und SHA-256,
 - für Symlinks das Link-Ziel,
 - zusammengefasste Statistiken.
@@ -59,7 +60,7 @@ Ein gekürztes Beispiel:
 
 ```json
 {
-  "schema_version": 1,
+  "schema_version": 2,
   "archive_id": "20260826T120000Z-0123456789ab",
   "name": "first-backup",
   "repository": "local-main",
@@ -91,6 +92,8 @@ Ein gekürztes Beispiel:
       "type": "file",
       "size": 120000,
       "modified_at": "2026-08-20T08:30:00Z",
+      "artifact": "data/part-0001.zip",
+      "artifact_path": "photos/example.jpg",
       "checksums": {
         "sha256": "..."
       }
@@ -108,6 +111,17 @@ Ein gekürztes Beispiel:
 Das echte Manifest enthält vollständige SHA-256-Werte und bei vorhandenen
 Metadaten weitere Felder. Pfade im Manifest verwenden immer `/`, sind relativ
 und dürfen weder Traversierungssegmente noch absolute Pfade enthalten.
+
+`artifact` referenziert den `key` eines Artifact-Eintrags. `artifact_path`
+bezeichnet den Namen der Datei innerhalb dieses Containers. Beide Werte sind
+getrennt, obwohl `artifact_path` bei ZIP-Archiven derzeit dem logischen `path`
+entspricht. Damit kann GoArchive später andere interne Namen, Verschlüsselung
+oder Deduplizierung ergänzen, ohne die Restore-Zielpfade umzudeuten.
+
+Die Manifest-Validierung stellt sicher, dass jede reguläre Datei genau ein
+existierendes Artifact referenziert und dass ein `artifact_path` innerhalb
+eines Artifacts nur einmal vergeben ist. Verzeichnisse und Symlinks besitzen
+keine Artifact-Referenz.
 
 ## ZIP-Parts
 
@@ -154,10 +168,13 @@ zunächst temporär und werden erst nach erfolgreicher Prüfsumme veröffentlich
 
 ## Versionierung
 
-`schema_version` versioniert sowohl Repository-Metadaten als auch Manifest.
-Der aktuelle Wert ist `1`. Unbekannte Schema-Versionen werden abgelehnt, statt
-potenziell falsch interpretiert zu werden. Änderungen am Format sollen über
-explizite neue Versionen und spätere Migrationswerkzeuge erfolgen.
+`schema_version` versioniert Repository-Metadaten und Manifest unabhängig
+voneinander. Repository-Metadaten verwenden aktuell Version `1`, neue
+Manifeste Version `2`. Version 2 ergänzt die direkte Zuordnung von Dateien zu
+Artifacts. Manifeste der Version 1 bleiben lesbar; bei ihnen wird die
+Zuordnung aus den identischen logischen Pfaden und ZIP-Eintragsnamen ermittelt.
+Unbekannte Schema-Versionen werden abgelehnt, statt potenziell falsch
+interpretiert zu werden.
 
 Weitere Designentscheidungen und geplante Erweiterungen beschreibt die
 [Architekturdokumentation](architecture.md).
