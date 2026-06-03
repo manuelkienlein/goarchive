@@ -30,7 +30,7 @@ werden können.
 | Archiv prüfen/löschen | Verfügbar | Integritätsprüfung und bestätigte Löschung |
 | Wiederherstellung | Verfügbar | Dateien, Verzeichnisse, Metadaten und Symlinks |
 | S3-Backend | Geplant | Konfiguration ist modelliert, Zugriff fehlt noch |
-| Modernisierung | Teilweise | Read-only Planung verfügbar, Konverter noch geplant |
+| Modernisierung | Teilweise | Read-only Planung und validierte BMP→PNG-Konvertierung |
 
 ## Wichtige Eigenschaften des aktuellen Formats
 

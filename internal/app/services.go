@@ -139,9 +139,18 @@ type ModernizeRequest struct {
 	Paths          []string
 	TargetDir      string
 	TargetFormat   string
+	ToolVersion    string
 	DryRun         bool
 	KeepOriginals  bool
 	FollowSymlinks bool
+}
+
+type ModernizeResult struct {
+	Converted      int64
+	Skipped        int64
+	InputBytes     int64
+	OutputBytes    int64
+	ProvenancePath string
 }
 
 type ModernizePlan struct {
@@ -164,5 +173,5 @@ type ModernizeRecommendation struct {
 
 type ModernizationService interface {
 	Plan(context.Context, ModernizeRequest) (ModernizePlan, error)
-	Execute(context.Context, ModernizeRequest) error
+	Execute(context.Context, ModernizeRequest) (ModernizeResult, error)
 }
