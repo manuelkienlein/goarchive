@@ -1,0 +1,184 @@
+# Getting Started
+
+Diese Anleitung erstellt ein lokales Repository, archiviert Beispieldaten,
+prüft das Ergebnis und stellt es in einem neuen Verzeichnis wieder her.
+
+## Voraussetzungen
+
+- Go 1.26.1 oder neuer
+- ein lokaler Checkout dieses Repositories
+- ausreichend freier Speicher für Quelldaten, ZIP-Parts und Restore
+
+Alle folgenden Befehle werden im Projektverzeichnis ausgeführt.
+
+## 1. Bauen
+
+```bash
+go test ./...
+mkdir -p bin
+go build -o bin/goarchive .
+```
+
+Während der Entwicklung kann statt `./bin/goarchive` auch `go run .`
+verwendet werden.
+
+## 2. Konfiguration anlegen
+
+Die mitgelieferte Beispielkonfiguration kann direkt kopiert werden:
+
+```bash
+cp .goarchive.example.yaml .goarchive.yaml
+```
+
+Für einen rein lokalen Start genügt folgende Datei:
+
+```yaml
+log_level: info
+working_dir: ./.goarchive-work
+default_repository: local-main
+
+repositories:
+  local-main:
+    description: Lokales Testarchiv
+    backend: local
+    local:
+      path: ./archives
+    archive:
+      format: zip
+      compression: deflate
+      level: 6
+      part_size: 1GiB
+```
+
+Relative Repository-Pfade werden relativ zum Speicherort der geladenen
+Konfigurationsdatei aufgelöst. Dadurch verweist `./archives` auch dann auf
+dasselbe Repository, wenn die CLI aus einem anderen Arbeitsverzeichnis
+gestartet wird.
+
+Die geladene Konfiguration und die verfügbaren Repositories lassen sich prüfen:
+
+```bash
+./bin/goarchive config
+./bin/goarchive repository list
+./bin/goarchive repository show local-main
+```
+
+## 3. Repository initialisieren
+
+```bash
+./bin/goarchive repository init local-main
+./bin/goarchive repository check local-main
+```
+
+`repository init` legt das Zielverzeichnis bei Bedarf an und schreibt dessen
+Identität in `repository.json`. Ein vorhandenes, nicht leeres Verzeichnis wird
+absichtlich nicht übernommen. So kann nicht versehentlich ein anderes
+Verzeichnis in ein Repository umgewandelt werden.
+
+Die Angabe `local-main` kann entfallen, wenn `default_repository` gesetzt ist:
+
+```bash
+./bin/goarchive repository check
+```
+
+## 4. Quelldaten untersuchen
+
+Vor der Archivierung können Verteilung, Größe, Formate und mögliche Duplikate
+untersucht werden:
+
+```bash
+./bin/goarchive inspect stats ./photos ./documents
+./bin/goarchive inspect stats ./photos --checksums
+./bin/goarchive inspect formats ./photos
+```
+
+`--checksums` liest den vollständigen Dateiinhalt und kann bei großen
+Datenmengen entsprechend lange dauern. Symlinks werden nur mit
+`--follow-symlinks` verfolgt.
+
+## 5. Archiv erstellen
+
+```bash
+./bin/goarchive archive create ./photos ./documents --name first-backup
+./bin/goarchive archive list
+```
+
+Die Ausgabe von `archive create` enthält die Archiv-ID. Sie wird für Prüfung
+und Restore benötigt und ist auch über `archive list` abrufbar. Reguläre
+Dateien werden in unabhängige ZIP-Parts gebündelt; Verzeichnisse und Symlinks
+werden im Manifest erfasst. Die Quelldaten bleiben unverändert.
+
+GoArchive verhindert unter anderem, dass das Repository selbst als Quelle
+archiviert wird oder dass sich mehrere Quellen überlappen und dieselben
+Einträge erzeugen.
+
+Ein anderes konfiguriertes Repository wird über das globale Flag ausgewählt:
+
+```bash
+./bin/goarchive --repository local-secondary archive create ./photos
+```
+
+## 6. Archiv prüfen
+
+Ersetze `<archive-id>` durch die ausgegebene ID:
+
+```bash
+./bin/goarchive archive verify <archive-id>
+```
+
+Die vollständige Prüfung validiert:
+
+- Manifest und Repository-Layout,
+- Größe und SHA-256 aller ZIP-Parts,
+- ZIP-Struktur und CRC,
+- Größe und SHA-256 aller enthaltenen Dateien.
+
+Für eine schnellere Prüfung ohne Dekomprimierung der einzelnen Dateien:
+
+```bash
+./bin/goarchive archive verify <archive-id> --artifacts-only
+```
+
+Dieser Modus beweist die Integrität der gespeicherten ZIP-Parts, prüft aber
+nicht jede Manifest-Datei separat.
+
+## 7. Wiederherstellen
+
+Für einen ersten Restore sollte ein neues Zielverzeichnis verwendet werden:
+
+```bash
+./bin/goarchive restore <archive-id> --target ./restored
+```
+
+Standardmäßig führt GoArchive zunächst die vollständige Archivprüfung aus,
+prüft die Datei-Checksums beim Schreiben erneut und verweigert das
+Überschreiben vorhandener Dateien oder Symlinks. Bereits vorhandene Ziele
+können bewusst ersetzt werden:
+
+```bash
+./bin/goarchive restore <archive-id> --target ./restored --overwrite
+```
+
+Mit `--verify=false` wird nur die vollständige Vorprüfung übersprungen. Die
+SHA-256-Prüfung jeder tatsächlich geschriebenen Datei bleibt aktiv.
+
+## Häufige Probleme
+
+`no repository selected`
+: In der Konfiguration fehlt `default_repository` und es wurde kein
+  `--repository <name>` angegeben.
+
+`repository directory ... is not empty`
+: Das Ziel von `repository init` enthält bereits Daten. Verwende ein leeres
+  Verzeichnis oder konfiguriere einen anderen Pfad.
+
+`not implemented`
+: Das gewählte Backend oder Feature ist erst vorbereitet. Derzeit sind S3 und
+  `modernize plan|run` noch nicht implementiert.
+
+`file already exists`
+: Der Restore würde einen vorhandenen Pfad ersetzen. Prüfe das Ziel und nutze
+  `--overwrite` nur, wenn die Ersetzung beabsichtigt ist.
+
+Weitere Details stehen in der [Konfigurationsdokumentation](configuration.md)
+und der [CLI-Referenz](cli-reference.md).

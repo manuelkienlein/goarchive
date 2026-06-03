@@ -1,0 +1,163 @@
+# Repository- und Archivformat
+
+Das Speicherformat ist unabhängig vom späteren Storage-Backend aufgebaut. Ein
+lokales Repository bildet Objekt-Keys direkt als relative Pfade ab; ein
+künftiges S3-Backend kann dieselben Keys als S3-Objekte verwenden.
+
+## Repository-Layout
+
+```text
+<repository>/
+├── repository.json
+└── archives/
+    └── YYYY/
+        └── MM/
+            └── <archive-id>/
+                ├── manifest.json
+                └── data/
+                    ├── part-0001.zip
+                    ├── part-0002.zip
+                    └── ...
+```
+
+Die Archiv-ID ist eindeutig. Jahr und Monat stammen aus der Erstellungszeit
+und halten große Repositories übersichtlich.
+
+## `repository.json`
+
+Diese Datei wird einmal durch `repository init` erzeugt. Sie identifiziert das
+Repository unabhängig von seinem aktuellen Pfad.
+
+```json
+{
+  "schema_version": 1,
+  "id": "0123456789abcdef0123456789abcdef",
+  "name": "local-main",
+  "description": "Lokales Archiv",
+  "created_at": "2026-08-26T12:00:00Z"
+}
+```
+
+`repository check` validiert Schema, ID, Namen und Object-Layout. Eine
+abweichende konfigurierte Identität wird nicht stillschweigend akzeptiert.
+
+## `manifest.json`
+
+Das Manifest ist die dauerhafte, maschinenlesbare Beschreibung eines Archivs.
+Es enthält:
+
+- `schema_version`, Archiv-ID, Name und Erstellungszeit,
+- Repository-Name und erzeugende Tool-Version,
+- Quellen und deren eindeutige Präfixe im Archiv,
+- alle ZIP-Parts mit Größe, Format, Kompression und SHA-256,
+- alle Dateien, Verzeichnisse und Symlinks,
+- für Dateien Größe, Modus, Zeitstempel, Format und SHA-256,
+- für Symlinks das Link-Ziel,
+- zusammengefasste Statistiken.
+
+Ein gekürztes Beispiel:
+
+```json
+{
+  "schema_version": 1,
+  "archive_id": "20260826T120000Z-0123456789ab",
+  "name": "first-backup",
+  "repository": "local-main",
+  "created_at": "2026-08-26T12:00:00Z",
+  "tool": {
+    "name": "goarchive",
+    "version": "dev"
+  },
+  "sources": [
+    {
+      "path": "/data/photos",
+      "archive_prefix": "photos"
+    }
+  ],
+  "artifacts": [
+    {
+      "key": "data/part-0001.zip",
+      "size": 123456,
+      "format": "zip",
+      "compression": "deflate",
+      "checksums": {
+        "sha256": "..."
+      }
+    }
+  ],
+  "entries": [
+    {
+      "path": "photos/example.jpg",
+      "type": "file",
+      "size": 120000,
+      "modified_at": "2026-08-20T08:30:00Z",
+      "checksums": {
+        "sha256": "..."
+      }
+    }
+  ],
+  "statistics": {
+    "files": 1,
+    "directories": 1,
+    "symlinks": 0,
+    "bytes": 120000
+  }
+}
+```
+
+Das echte Manifest enthält vollständige SHA-256-Werte und bei vorhandenen
+Metadaten weitere Felder. Pfade im Manifest verwenden immer `/`, sind relativ
+und dürfen weder Traversierungssegmente noch absolute Pfade enthalten.
+
+## ZIP-Parts
+
+Reguläre Dateien werden in `part-0001.zip`, `part-0002.zip` und folgende Parts
+geschrieben. Die konfigurierte `part_size` ist ein Zielwert auf Basis der
+unkomprimierten Dateigrößen. Dateien werden nicht zwischen Parts geteilt. Ist
+eine einzelne Datei größer als der Zielwert, wird sie allein in einem größeren
+Part gespeichert.
+
+Jedes Part ist ein eigenständig lesbares ZIP-Archiv. Die SHA-256-Prüfsumme im
+Artifact-Eintrag schützt die gespeicherten Bytes; die Prüfsummen der Entries
+schützen den ursprünglichen Dateiinhalt unabhängig von der Verpackung.
+
+Verzeichnisse und Symlinks werden nicht als ZIP-Inhalt benötigt. Sie werden im
+Manifest festgehalten und beim Restore daraus rekonstruiert.
+
+## Commit- und Vollständigkeitsmodell
+
+GoArchive schreibt zuerst alle Daten-Parts unter ihrer endgültigen Archiv-ID
+und `manifest.json` zuletzt. Das Manifest dient damit als Commit-Marker:
+
+```text
+Daten-Parts schreiben -> Checksums erfassen -> Manifest validieren -> Manifest schreiben
+```
+
+`archive list` berücksichtigt nur Verzeichnisse mit einem vollständigen,
+gültigen Manifest. Ein abgebrochener Lauf kann Daten-Parts hinterlassen, wird
+aber nicht als erfolgreiches Archiv angezeigt.
+
+Der lokale Object Store veröffentlicht einzelne Objekte atomar und verweigert
+das Überschreiben bestehender Objekte. Archive sind dadurch nach ihrer
+Veröffentlichung unveränderlich.
+
+## Prüfung und Restore-Sicherheit
+
+Die vollständige Prüfung arbeitet von außen nach innen: zuerst Manifest und
+Layout, dann Größe und SHA-256 der ZIP-Parts, anschließend ZIP/CRC und zuletzt
+Größe und SHA-256 jeder Datei.
+
+Beim Restore werden Manifest-Pfade erneut validiert. Absolute Pfade,
+`..`-Traversierung, Zielpfade innerhalb oder oberhalb des Repositorys und
+vorhandene Symlink-Komponenten werden abgelehnt. Reguläre Dateien entstehen
+zunächst temporär und werden erst nach erfolgreicher Prüfsumme veröffentlicht.
+
+## Versionierung
+
+`schema_version` versioniert sowohl Repository-Metadaten als auch Manifest.
+Der aktuelle Wert ist `1`. Unbekannte Schema-Versionen werden abgelehnt, statt
+potenziell falsch interpretiert zu werden. Änderungen am Format sollen über
+explizite neue Versionen und spätere Migrationswerkzeuge erfolgen.
+
+Weitere Designentscheidungen und geplante Erweiterungen beschreibt die
+[Architekturdokumentation](architecture.md).

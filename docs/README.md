@@ -1,0 +1,46 @@
+# GoArchive-Dokumentation
+
+GoArchive archiviert Dateien und Verzeichnisse in versionierten Repositories.
+Der aktuelle Stand unterstützt lokale Repositories, mehrteilige ZIP-Archive,
+SHA-256-Prüfung und sichere Wiederherstellung. Die Architektur trennt
+Speicherung und Archivformat, sodass später S3 und weitere Konverter ergänzt
+werden können.
+
+## Einstieg
+
+- [Getting Started](getting-started.md) führt vom Build bis zum ersten Restore.
+- [Konfiguration](configuration.md) erklärt Suchpfade, Prioritäten und alle
+  Einstellungen.
+- [CLI-Referenz](cli-reference.md) beschreibt die verfügbaren Kommandos und
+  Optionen.
+- [Repository- und Archivformat](storage-format.md) dokumentiert das dauerhafte
+  Layout sowie die Rolle von `repository.json` und `manifest.json`.
+- [Architektur und Roadmap](architecture.md) hält Komponenten,
+  Sicherheitsentscheidungen und geplante Ausbaustufen fest.
+
+## Funktionsumfang
+
+| Bereich | Status | Umfang |
+| --- | --- | --- |
+| Lokale Repositories | Verfügbar | Initialisieren, anzeigen und prüfen |
+| Datei-Analyse | Verfügbar | Größen, Dateitypen, Formate und Duplikat-Hinweise |
+| Archiv erstellen | Verfügbar | ZIP-Parts, Metadaten und SHA-256-Prüfsummen |
+| Archiv prüfen | Verfügbar | Artifact-, ZIP-, CRC- und Datei-Prüfung |
+| Wiederherstellung | Verfügbar | Dateien, Verzeichnisse, Metadaten und Symlinks |
+| S3-Backend | Geplant | Konfiguration ist modelliert, Zugriff fehlt noch |
+| Modernisierung | Geplant | CLI und Service-Schnittstellen sind vorbereitet |
+
+## Wichtige Eigenschaften des aktuellen Formats
+
+- Quelldateien werden nicht verändert.
+- Symlinks werden standardmäßig nicht verfolgt, sondern als Symlinks im
+  Manifest gespeichert.
+- Jedes ZIP-Part und jede reguläre Datei erhält eine SHA-256-Prüfsumme.
+- Das Manifest wird zuletzt geschrieben und markiert dadurch ein vollständiges
+  Archiv.
+- Ein Restore schreibt reguläre Dateien atomar und überschreibt bestehende
+  Pfade nur nach ausdrücklicher Freigabe.
+
+Das Format befindet sich noch in der frühen Entwicklung. Für langfristig
+wertvolle Archive sollte deshalb zusammen mit den Daten immer die verwendete
+GoArchive-Version aufbewahrt werden.
