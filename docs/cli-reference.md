@@ -160,6 +160,25 @@ werden abgelehnt.
 Auch mit `--verify=false` wird jede restaurierte reguläre Datei gegen ihre
 Manifest-Prüfsumme geprüft.
 
+## Modernisierung
+
+### `modernize plan <path>...`
+
+Erkennt Legacy-Kandidaten anhand des Dateiinhalts und gruppiert Empfehlungen
+nach Quellformat, Ziel, Sicherheitsstufe und Profil. Der Befehl verändert keine
+Dateien. `input_bytes` zählt nur die vorgeschlagenen Kandidaten; `skipped`
+enthält bereits moderne, unbekannte oder nicht durch eine Policy abgedeckte
+Dateien.
+
+| Option | Bedeutung |
+| --- | --- |
+| `--target-format <format>` | Policy-Ziel überschreiben; abweichende Ziele werden als `review` markiert |
+| `--follow-symlinks` | Symlinks bei der Analyse verfolgen |
+| `--target <pfad>` | Reserviertes Ziel für einen späteren Run |
+
+Details zu den eingebauten Regeln stehen in der
+[Modernisierungsdokumentation](modernization.md).
+
 ## Sonstige Kommandos
 
 ### `config`
@@ -180,6 +199,6 @@ go build \
 
 ## Vorbereitete Kommandos
 
-`modernize plan <path>...` und `modernize run <path>...` sind bereits in den
-Command-Baum eingebunden, liefern derzeit aber `not implemented`. Gleiches
-gilt für operative Kommandos gegen ein Repository mit `backend: s3`.
+`modernize run <path>...` ist bereits in den Command-Baum eingebunden, liefert
+bis zur Anbindung isolierter Konverter aber `not implemented`. Gleiches gilt
+für operative Kommandos gegen ein Repository mit `backend: s3`.

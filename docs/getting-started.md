@@ -104,6 +104,7 @@ untersucht werden:
 ./bin/goarchive inspect stats ./photos ./documents
 ./bin/goarchive inspect stats ./photos --checksums
 ./bin/goarchive inspect formats ./photos
+./bin/goarchive modernize plan ./photos
 ```
 
 `--checksums` liest den vollständigen Dateiinhalt und kann bei großen
@@ -188,7 +189,8 @@ SHA-256-Prüfung jeder tatsächlich geschriebenen Datei bleibt aktiv.
 
 `not implemented`
 : Das gewählte Backend oder Feature ist erst vorbereitet. Derzeit sind S3 und
-  `modernize plan|run` noch nicht implementiert.
+  `modernize run` noch nicht implementiert; `modernize plan` arbeitet bereits
+  vollständig read-only.
 
 `file already exists`
 : Der Restore würde einen vorhandenen Pfad ersetzen. Prüfe das Ziel und nutze

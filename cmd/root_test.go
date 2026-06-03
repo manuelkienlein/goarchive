@@ -335,6 +335,33 @@ func TestInspectStatsCommandUsesLocalService(t *testing.T) {
 	}
 }
 
+func TestModernizePlanCommandUsesPolicyService(t *testing.T) {
+	directory := t.TempDir()
+	if err := os.WriteFile(filepath.Join(directory, "legacy.bmp"), append([]byte("BM"), make([]byte, 64)...), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	wav := append([]byte("RIFF"), []byte{0x04, 0x00, 0x00, 0x00}...)
+	wav = append(wav, []byte("WAVEpayload")...)
+	if err := os.WriteFile(filepath.Join(directory, "audio.wav"), wav, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(directory, "current.png"), []byte("\x89PNG\r\n\x1a\ncurrent"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	var stdout, stderr bytes.Buffer
+	root := NewRootCmd(&stdout, &stderr)
+	root.SetArgs([]string{"modernize", "plan", directory})
+	if err := root.Execute(); err != nil {
+		t.Fatalf("modernize plan error = %v; stderr = %q", err, stderr.String())
+	}
+	for _, want := range []string{"candidates: 2", "skipped: 1", "bmp", "png", "lossless", "wav", "flac"} {
+		if !strings.Contains(stdout.String(), want) {
+			t.Errorf("plan output %q does not contain %q", stdout.String(), want)
+		}
+	}
+}
+
 func TestHumanBytes(t *testing.T) {
 	for input, want := range map[int64]string{
 		0:                      "0 B",
