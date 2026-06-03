@@ -31,7 +31,7 @@ func writePart(
 	reader, writer := io.Pipe()
 	done := make(chan error, 1)
 	go func() {
-		err := writeZIP(ctx, writer, files, value, target.Compression, target.CompressionLevel)
+		err := writeZIP(ctx, writer, files, value, artifactKey, target.Compression, target.CompressionLevel)
 		_ = writer.CloseWithError(err)
 		done <- err
 	}()
@@ -67,6 +67,7 @@ func writeZIP(
 	output io.Writer,
 	files []sourceFile,
 	value *manifest.Manifest,
+	artifactKey string,
 	compression string,
 	compressionLevel int,
 ) error {
@@ -136,6 +137,8 @@ func writeZIP(
 		value.Entries[source.manifestIndex].Checksums = map[string]string{
 			"sha256": hex.EncodeToString(hash.Sum(nil)),
 		}
+		value.Entries[source.manifestIndex].Artifact = artifactKey
+		value.Entries[source.manifestIndex].ArtifactPath = source.archivePath
 	}
 	if err := zipWriter.Close(); err != nil {
 		return fmt.Errorf("close ZIP: %w", err)

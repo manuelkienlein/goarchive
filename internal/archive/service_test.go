@@ -65,9 +65,19 @@ func TestServiceCreateAndListLocalArchive(t *testing.T) {
 			t.Errorf("artifact metadata = %#v", artifact)
 		}
 	}
+	artifactKeys := make(map[string]struct{}, len(created.Artifacts))
+	for _, artifact := range created.Artifacts {
+		artifactKeys[artifact.Key] = struct{}{}
+	}
 	for _, entry := range created.Entries {
-		if entry.Type == manifest.EntryTypeFile && entry.Checksums["sha256"] == "" {
+		if entry.Type != manifest.EntryTypeFile {
+			continue
+		}
+		if entry.Checksums["sha256"] == "" {
 			t.Errorf("file entry has no checksum: %#v", entry)
+		}
+		if _, exists := artifactKeys[entry.Artifact]; !exists || entry.ArtifactPath == "" {
+			t.Errorf("file entry has invalid artifact location: %#v", entry)
 		}
 	}
 
@@ -90,9 +100,23 @@ func TestServiceCreateAndListLocalArchive(t *testing.T) {
 
 	archivePrefix := path.Dir(manifestKey)
 	zipContents := make(map[string]string)
+	zipContentsByArtifact := make(map[string]map[string]string)
 	for _, artifact := range created.Artifacts {
 		objectPath := filepath.Join(repositoryRoot, filepath.FromSlash(path.Join(archivePrefix, artifact.Key)))
-		readZIPContents(t, objectPath, zipContents)
+		contents := make(map[string]string)
+		readZIPContents(t, objectPath, contents)
+		zipContentsByArtifact[artifact.Key] = contents
+		for name, contents := range contents {
+			zipContents[name] = contents
+		}
+	}
+	for _, entry := range created.Entries {
+		if entry.Type != manifest.EntryTypeFile {
+			continue
+		}
+		if _, exists := zipContentsByArtifact[entry.Artifact][entry.ArtifactPath]; !exists {
+			t.Errorf("manifest location %s:%s does not exist", entry.Artifact, entry.ArtifactPath)
+		}
 	}
 	sourcePrefix := filepath.Base(source)
 	if zipContents[path.Join(sourcePrefix, "a.txt")] != "hello" || zipContents[path.Join(sourcePrefix, "sub/b.bin")] != "world!" {
@@ -166,6 +190,69 @@ func TestServiceVerifyDetectsTamperedArtifact(t *testing.T) {
 	})
 	if err == nil || !strings.Contains(err.Error(), "sha256") {
 		t.Fatalf("Verify() error = %v, want checksum error", err)
+	}
+}
+
+func TestServiceVerifyUsesManifestArtifactLocation(t *testing.T) {
+	base := t.TempDir()
+	repositoryRoot := filepath.Join(base, "repository")
+	target := initializeArchiveRepository(t, repositoryRoot)
+	source := filepath.Join(base, "source.txt")
+	writeArchiveTestFile(t, source, []byte("contents"))
+
+	created, err := NewService().Create(context.Background(), app.CreateArchiveRequest{
+		Repository: target,
+		Paths:      []string{source},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for index := range created.Entries {
+		if created.Entries[index].Type == manifest.EntryTypeFile {
+			created.Entries[index].ArtifactPath = "different-name.txt"
+		}
+	}
+	overwriteStoredManifest(t, repositoryRoot, created)
+
+	_, err = NewService().Verify(context.Background(), app.VerifyArchiveRequest{
+		Repository: target,
+		ArchiveID:  created.ArchiveID,
+	})
+	if err == nil || !strings.Contains(err.Error(), "unexpected ZIP entry") {
+		t.Fatalf("Verify() error = %v, want artifact mapping error", err)
+	}
+}
+
+func TestServiceVerifySupportsLegacyManifestWithoutArtifactLocation(t *testing.T) {
+	base := t.TempDir()
+	repositoryRoot := filepath.Join(base, "repository")
+	target := initializeArchiveRepository(t, repositoryRoot)
+	source := filepath.Join(base, "source.txt")
+	writeArchiveTestFile(t, source, []byte("legacy contents"))
+
+	created, err := NewService().Create(context.Background(), app.CreateArchiveRequest{
+		Repository: target,
+		Paths:      []string{source},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	created.SchemaVersion = manifest.LegacySchemaVersion
+	for index := range created.Entries {
+		created.Entries[index].Artifact = ""
+		created.Entries[index].ArtifactPath = ""
+	}
+	overwriteStoredManifest(t, repositoryRoot, created)
+
+	verified, err := NewService().Verify(context.Background(), app.VerifyArchiveRequest{
+		Repository: target,
+		ArchiveID:  created.ArchiveID,
+	})
+	if err != nil {
+		t.Fatalf("Verify() error = %v for legacy manifest", err)
+	}
+	if verified.Files != 1 || verified.Artifacts != 1 {
+		t.Errorf("Verify() result = %#v", verified)
 	}
 }
 
@@ -473,4 +560,18 @@ func readZIPContents(t *testing.T, filePath string, result map[string]string) {
 func storedArtifactPath(repositoryRoot string, value manifest.Manifest, artifactKey string) string {
 	prefix := path.Join("archives", value.CreatedAt.Format("2006"), value.CreatedAt.Format("01"), value.ArchiveID)
 	return filepath.Join(repositoryRoot, filepath.FromSlash(path.Join(prefix, artifactKey)))
+}
+
+func overwriteStoredManifest(t *testing.T, repositoryRoot string, value manifest.Manifest) {
+	t.Helper()
+	data, err := json.MarshalIndent(value, "", "  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	data = append(data, '\n')
+	prefix := path.Join("archives", value.CreatedAt.Format("2006"), value.CreatedAt.Format("01"), value.ArchiveID)
+	manifestPath := filepath.Join(repositoryRoot, filepath.FromSlash(path.Join(prefix, "manifest.json")))
+	if err := os.WriteFile(manifestPath, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
 }

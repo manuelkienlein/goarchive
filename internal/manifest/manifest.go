@@ -11,7 +11,10 @@ import (
 	"unicode/utf8"
 )
 
-const CurrentSchemaVersion = 1
+const (
+	LegacySchemaVersion  = 1
+	CurrentSchemaVersion = 2
+)
 
 type EntryType string
 
@@ -55,15 +58,17 @@ type Artifact struct {
 }
 
 type Entry struct {
-	Path       string            `json:"path"`
-	Type       EntryType         `json:"type"`
-	Size       int64             `json:"size,omitempty"`
-	Mode       uint32            `json:"mode,omitempty"`
-	ModifiedAt time.Time         `json:"modified_at"`
-	LinkTarget string            `json:"link_target,omitempty"`
-	MediaType  string            `json:"media_type,omitempty"`
-	Format     string            `json:"format,omitempty"`
-	Checksums  map[string]string `json:"checksums,omitempty"`
+	Path         string            `json:"path"`
+	Type         EntryType         `json:"type"`
+	Size         int64             `json:"size,omitempty"`
+	Mode         uint32            `json:"mode,omitempty"`
+	ModifiedAt   time.Time         `json:"modified_at"`
+	LinkTarget   string            `json:"link_target,omitempty"`
+	MediaType    string            `json:"media_type,omitempty"`
+	Format       string            `json:"format,omitempty"`
+	Artifact     string            `json:"artifact,omitempty"`
+	ArtifactPath string            `json:"artifact_path,omitempty"`
+	Checksums    map[string]string `json:"checksums,omitempty"`
 }
 
 type Statistics struct {
@@ -74,7 +79,7 @@ type Statistics struct {
 }
 
 func (m Manifest) Validate() error {
-	if m.SchemaVersion != CurrentSchemaVersion {
+	if m.SchemaVersion != LegacySchemaVersion && m.SchemaVersion != CurrentSchemaVersion {
 		return fmt.Errorf("unsupported schema_version %d", m.SchemaVersion)
 	}
 	if strings.TrimSpace(m.ArchiveID) == "" {
@@ -101,8 +106,27 @@ func (m Manifest) Validate() error {
 		seenSources[source.ArchivePrefix] = struct{}{}
 	}
 
+	seenArtifacts := make(map[string]struct{}, len(m.Artifacts))
+	for index, artifact := range m.Artifacts {
+		if err := validateArchivePath(artifact.Key); err != nil {
+			return fmt.Errorf("artifacts[%d]: %w", index, err)
+		}
+		if _, exists := seenArtifacts[artifact.Key]; exists {
+			return fmt.Errorf("artifacts[%d]: duplicate key %q", index, artifact.Key)
+		}
+		seenArtifacts[artifact.Key] = struct{}{}
+		if artifact.Size < 0 {
+			return fmt.Errorf("artifacts[%d]: size must not be negative", index)
+		}
+		if artifact.Checksums["sha256"] == "" {
+			return fmt.Errorf("artifacts[%d]: sha256 checksum must not be empty", index)
+		}
+	}
+
 	seenEntries := make(map[string]struct{}, len(m.Entries))
 	entryTypes := make(map[string]EntryType, len(m.Entries))
+	seenArtifactPaths := make(map[string]string)
+	referencedArtifacts := make(map[string]struct{}, len(m.Artifacts))
 	for index, entry := range m.Entries {
 		if err := validateArchivePath(entry.Path); err != nil {
 			return fmt.Errorf("entries[%d]: %w", index, err)
@@ -120,13 +144,33 @@ func (m Manifest) Validate() error {
 			if entry.Checksums["sha256"] == "" {
 				return fmt.Errorf("entries[%d]: sha256 checksum must not be empty", index)
 			}
+			if m.SchemaVersion >= CurrentSchemaVersion {
+				if _, exists := seenArtifacts[entry.Artifact]; !exists {
+					return fmt.Errorf("entries[%d]: artifact %q does not exist", index, entry.Artifact)
+				}
+				if err := validateArchivePath(entry.ArtifactPath); err != nil {
+					return fmt.Errorf("entries[%d]: artifact_path: %w", index, err)
+				}
+				location := entry.Artifact + "\x00" + entry.ArtifactPath
+				if other, exists := seenArtifactPaths[location]; exists {
+					return fmt.Errorf("entries[%d]: artifact path %q in %q is also used by %q", index, entry.ArtifactPath, entry.Artifact, other)
+				}
+				seenArtifactPaths[location] = entry.Path
+				referencedArtifacts[entry.Artifact] = struct{}{}
+			}
 		case EntryTypeDirectory:
+			if entry.Artifact != "" || entry.ArtifactPath != "" {
+				return fmt.Errorf("entries[%d]: directory must not reference an artifact", index)
+			}
 		case EntryTypeSymlink:
 			if entry.LinkTarget == "" {
 				return fmt.Errorf("entries[%d]: link_target must not be empty", index)
 			}
 			if !utf8.ValidString(entry.LinkTarget) {
 				return fmt.Errorf("entries[%d]: link_target is not valid UTF-8", index)
+			}
+			if entry.Artifact != "" || entry.ArtifactPath != "" {
+				return fmt.Errorf("entries[%d]: symlink must not reference an artifact", index)
 			}
 		default:
 			return fmt.Errorf("entries[%d]: unsupported type %q", index, entry.Type)
@@ -139,21 +183,11 @@ func (m Manifest) Validate() error {
 			}
 		}
 	}
-
-	seenArtifacts := make(map[string]struct{}, len(m.Artifacts))
-	for index, artifact := range m.Artifacts {
-		if err := validateArchivePath(artifact.Key); err != nil {
-			return fmt.Errorf("artifacts[%d]: %w", index, err)
-		}
-		if _, exists := seenArtifacts[artifact.Key]; exists {
-			return fmt.Errorf("artifacts[%d]: duplicate key %q", index, artifact.Key)
-		}
-		seenArtifacts[artifact.Key] = struct{}{}
-		if artifact.Size < 0 {
-			return fmt.Errorf("artifacts[%d]: size must not be negative", index)
-		}
-		if artifact.Checksums["sha256"] == "" {
-			return fmt.Errorf("artifacts[%d]: sha256 checksum must not be empty", index)
+	if m.SchemaVersion >= CurrentSchemaVersion {
+		for _, artifact := range m.Artifacts {
+			if _, exists := referencedArtifacts[artifact.Key]; !exists {
+				return fmt.Errorf("artifact %q is not referenced by a file entry", artifact.Key)
+			}
 		}
 	}
 
