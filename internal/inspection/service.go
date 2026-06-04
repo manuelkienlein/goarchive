@@ -81,9 +81,9 @@ func (*Service) Formats(ctx context.Context, request app.InspectRequest) ([]app.
 			return err
 		}
 
-		key := formatKey{format: detected.Name, mediaType: detected.MediaType}
+		key := formatKey{format: detected.Format, mediaType: detected.MediaType}
 		group := groups[key]
-		group.Format = detected.Name
+		group.Format = detected.Format
 		group.MediaType = detected.MediaType
 		group.Files++
 		group.Bytes += info.Size()

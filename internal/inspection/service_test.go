@@ -109,9 +109,9 @@ func TestFormatsDetectsContentInsteadOfExtension(t *testing.T) {
 		byFormat[group.Format] = group
 	}
 	for format, mediaType := range map[string]string{
-		"jpeg":  "image/jpeg",
+		"jpg":   "image/jpeg",
 		"pdf":   "application/pdf",
-		"text":  "text/plain",
+		"txt":   "text/plain",
 		"empty": "application/x-empty",
 		"docx":  "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
 	} {

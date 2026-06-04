@@ -236,7 +236,7 @@ func TestInventoryCommandSupportsIncludeExcludeAndDirectoryFilters(t *testing.T)
 	command.SetArgs([]string{
 		"inventory", "create", root,
 		"--include-type", "image",
-		"--exclude-type", "jpeg",
+		"--exclude-type", "jpg",
 		"--exclude-dir", "vendor",
 		"--output", "-",
 	})

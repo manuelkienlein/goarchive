@@ -8,9 +8,10 @@ eine Entscheidungshilfe: Er konvertiert, verschiebt und löscht keine Dateien.
 goarchive modernize plan ./photos ./documents
 ```
 
-Die Erkennung verwendet den Dateiinhalt und bei Containerformaten ausgewählte
-interne Merkmale. Eine irreführende Dateiendung allein löst deshalb keine
-Modernisierungsempfehlung aus.
+Die Erkennung verwendet eine breite Magic-Byte- und Strukturprüfung des
+Dateiinhalts. Bei ZIP-Containern wertet sie zusätzlich MIME-Metadaten, Office-
+Content-Types und charakteristische Paketpfade aus. Eine irreführende
+Dateiendung allein löst deshalb keine Modernisierungsempfehlung aus.
 
 In einem interaktiven Terminal werden Traversierung und Formaterkennung als
 laufende Statusphasen angezeigt. Weil der Planner den Dateibaum nicht nur für
@@ -45,7 +46,7 @@ Der Bericht enthält:
 | BMP | PNG | `lossless-content` | `lossless-raster` |
 | WAV | FLAC | `lossless-content` | `lossless-audio` |
 | RTF | ODT | `review` | `open-document` |
-| OLE Compound | ODF oder OOXML | `review` | `office-open-format` |
+| Microsoft Office (OLE, DOC, XLS, PPT, PUB) | ODF oder OOXML | `review` | `office-open-format` |
 | Photoshop | TIFF | `review` | `archival-image` |
 | AVI | Matroska | `review` | `archival-video` |
 | QuickTime | Matroska | `review` | `archival-video` |

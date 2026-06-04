@@ -3,9 +3,11 @@ package modernize
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"image"
 	"image/color"
 	"image/png"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -23,7 +25,7 @@ func TestPlanBuildsConservativeRecommendations(t *testing.T) {
 		{Format: "bmp", MediaType: "image/bmp", Files: 2, Bytes: 100},
 		{Format: "png", MediaType: "image/png", Files: 3, Bytes: 200},
 		{Format: "wav", MediaType: "audio/wav", Files: 1, Bytes: 50},
-		{Format: "ole-compound", MediaType: "application/x-ole-storage", Files: 1, Bytes: 75},
+		{Format: "doc", MediaType: "application/msword", Files: 1, Bytes: 75},
 	}}
 	service := NewWithInspector(inspector)
 
@@ -50,8 +52,8 @@ func TestPlanBuildsConservativeRecommendations(t *testing.T) {
 	if bySource["wav"].TargetFormat != "flac" || bySource["wav"].Safety != SafetyLossless {
 		t.Errorf("WAV recommendation = %#v", bySource["wav"])
 	}
-	if bySource["ole-compound"].Safety != SafetyReview {
-		t.Errorf("OLE recommendation = %#v", bySource["ole-compound"])
+	if bySource["doc"].Safety != SafetyReview {
+		t.Errorf("Office recommendation = %#v", bySource["doc"])
 	}
 	if !inspector.request.FollowSymlinks {
 		t.Error("Plan() did not forward FollowSymlinks")
@@ -66,7 +68,7 @@ func TestPlanAppliesTargetFormatOverrideOnlyToCandidates(t *testing.T) {
 
 	plan, err := service.Plan(context.Background(), app.ModernizeRequest{
 		Paths:        []string{"source"},
-		TargetFormat: "avif",
+		TargetFormat: " AVIF ",
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -201,18 +203,22 @@ func TestExecuteRollsBackPublishedOutputsWhenAConversionFails(t *testing.T) {
 		t.Fatal(err)
 	}
 	writeBMP(t, filepath.Join(source, "a-good.bmp"), image.NewNRGBA(image.Rect(0, 0, 1, 1)))
-	if err := os.WriteFile(filepath.Join(source, "z-bad.bmp"), append([]byte("BM"), make([]byte, 64)...), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	writeBMP(t, filepath.Join(source, "z-fails.bmp"), image.NewNRGBA(image.Rect(0, 0, 1, 1)))
 	target := filepath.Join(workspace, "target")
+	service := New()
+	key := converterKey{sourceMediaType: "image/bmp", targetFormat: "png"}
+	service.converters[key] = failOnSourceConverter{
+		converter: service.converters[key],
+		baseName:  "z-fails.bmp",
+	}
 
-	_, err := New().Execute(context.Background(), app.ModernizeRequest{
+	_, err := service.Execute(context.Background(), app.ModernizeRequest{
 		Paths:         []string{source},
 		TargetDir:     target,
 		KeepOriginals: true,
 	})
-	if err == nil || !strings.Contains(err.Error(), "decode BMP") {
-		t.Fatalf("Execute() error = %v, want BMP decode error", err)
+	if err == nil || !strings.Contains(err.Error(), "forced conversion failure") {
+		t.Fatalf("Execute() error = %v, want forced conversion failure", err)
 	}
 	for _, unexpected := range []string{
 		filepath.Join(target, "source", "a-good.png"),
@@ -222,6 +228,18 @@ func TestExecuteRollsBackPublishedOutputsWhenAConversionFails(t *testing.T) {
 			t.Errorf("partial output %q remains after failure", unexpected)
 		}
 	}
+}
+
+type failOnSourceConverter struct {
+	converter
+	baseName string
+}
+
+func (value failOnSourceConverter) Convert(ctx context.Context, source string, destination io.Writer) error {
+	if filepath.Base(source) == value.baseName {
+		return errors.New("forced conversion failure")
+	}
+	return value.converter.Convert(ctx, source, destination)
 }
 
 func TestExecuteRejectsUnsafeOrDestructiveTargets(t *testing.T) {

@@ -171,7 +171,7 @@ Verkürztes Beispiel:
       "mode": 420,
       "modified_at": "2026-08-25T09:15:00Z",
       "media_type": "image/jpeg",
-      "format": "jpeg",
+      "format": "jpg",
       "artifact": "data/part-0001.zip",
       "artifact_path": "photos/2026/image.jpg",
       "checksums": { "sha256": "..." }
@@ -304,11 +304,40 @@ werden Dateien vollständig mit SHA-256 gelesen und checksum-identische
 Duplikate sowie deren einsparbare Größe ausgewiesen. Das ist nur eine Analyse;
 es werden keine Dateien verändert oder gelöscht.
 
-`inspect formats` erkennt grundlegende Formate anhand von Magic Bytes und
-format-spezifischen Containermerkmalen statt nur anhand der Endung. Unterstützt
-werden unter anderem verbreitete Bild-, Audio-, Video-, Kompressions- und
-Archivsignaturen sowie ZIP-basierte Container wie DOCX, XLSX, PPTX, ODF, EPUB,
-JAR und APK. Unbekannte Inhalte bleiben ausdrücklich `unknown`.
+`inspect formats` erkennt Formate anhand des Dateiinhalts; die Dateiendung wird
+nicht als Erkennungsmerkmal verwendet. Die generische Basis bildet die reine
+Go-Bibliothek [`gabriel-vasile/mimetype`](https://github.com/gabriel-vasile/mimetype),
+die in der eingebundenen Version 204 MIME-Typen über hierarchische Magic-Byte-,
+Container- und Strukturprüfungen unterscheidet. Dazu gehören unter anderem:
+
+- Raster-, Vektor- und Arbeitsformate wie JPEG, JPEG XL, PNG/APNG, TIFF, WebP,
+  AVIF, HEIF/HEIC, SVG, Photoshop, GIMP und CAD-/3D-Formate,
+- Audio und Video wie MP3, FLAC, Ogg Audio/Video, WAV, AIFF, MIDI, MP4/M4A,
+  QuickTime, Matroska/WebM, MPEG, AVI, FLV und 3GPP,
+- ZIP, TAR, RAR, 7-Zip, gzip, bzip2, xz, zstd, CPIO, XAR, CAB, RPM und Debian-
+  Pakete,
+- PDF/PostScript, klassische OLE-Officeformate, Fonts, ELF/PE/Mach-O, SQLite,
+  Parquet, PCAP, DICOM, WebAssembly, Java-Bytecode und weitere Binärformate,
+- strukturierte Textinhalte wie JSON/GeoJSON/NDJSON, XML und dessen Untertypen,
+  HTML, CSV/TSV, RTF, Kalender, vCard, E-Mail sowie erkennbare Scriptsprachen.
+
+Eine GoArchive-eigene zweite Stufe liest bei ZIP-Dateien das vollständige
+Central Directory. Dadurch werden Paketmerkmale auch dann gefunden, wenn sie
+hinter dem 4-KiB-Erkennungsfenster der Basisschicht liegen. Sie differenziert
+zusätzlich DOCX/DOCM/DOTX/DOTM, XLSX/XLSM/XLSB/XLTX/XLTM/XLAM,
+PPTX/PPTM/POTX/POTM/PPSX/PPSM/PPAM, Visio-Pakete, die OpenDocument-Familie,
+EPUB, JAR/WAR/EAR, APK/AAB/AAR, KMZ, 3MF, XPS, IPA, Python Wheels und NuGet-
+Pakete. Um Dekompressionsrisiken zu begrenzen, werden dabei nur ausgewählte
+Metadateneinträge geöffnet und jeweils auf 1 MiB begrenzt; Nutzdaten werden
+nicht entpackt.
+
+Optionale Parameter werden aus MIME-Werten entfernt und MIME-Typen werden in
+Kleinschreibung normalisiert. Das Feld `format` verwendet die von der
+Erkennungsbibliothek empfohlene Dateiendung ohne Punkt, beispielsweise `jpg`,
+`psd`, `mov` oder `txt`. Hat ein Typ keine übliche Endung, wird sein MIME-
+Subtype verwendet. Inhalte ohne ausreichend eindeutige Struktur bleiben
+ausdrücklich `unknown`; GoArchive errät ihr Format nicht aus einer
+möglicherweise falschen Endung.
 
 `inventory create` verbindet Traversierung, Formaterkennung und SHA-256 zu einem
 eigenen read-only Use Case. Der Service hält die Metadaten bis zum Abschluss

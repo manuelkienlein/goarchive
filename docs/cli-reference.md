@@ -134,9 +134,14 @@ irreführenden Prozentwert.
 
 ### `inspect formats <path>...`
 
-Erkennt grundlegende Dateiformate anhand ihres Inhalts und gruppiert Ergebnis,
-Medientyp, Anzahl und Größe. Bei ZIP-Containern werden unter anderem Office
-Open XML, OpenDocument, EPUB, JAR und APK unterschieden.
+Erkennt über 200 Datei- und MIME-Typen anhand ihres Inhalts und gruppiert
+Format, Medientyp, Anzahl und Größe. Neben verbreiteten Bild-, Audio-, Video-,
+Archiv-, Dokument-, Font-, Binär- und strukturierten Textformaten wird bei
+ZIP-Containern das Central Directory ausgewertet. Dadurch lassen sich unter
+anderem Office Open XML samt Makro-, Template- und Slideshowvarianten,
+OpenDocument, EPUB, Java-/Android-Pakete, KMZ, 3MF, XPS, IPA, Python Wheels und
+NuGet-Pakete unterscheiden. Die Dateiendung fließt nicht in die Erkennung ein;
+nicht eindeutig erkennbare Inhalte erscheinen als `unknown`.
 
 Traversierung und Formaterkennung erscheinen im Terminal als getrennte
 Statuszeilen mit laufenden Eintrags- beziehungsweise Dateizählern.
