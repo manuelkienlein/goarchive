@@ -28,6 +28,10 @@ func runInventoryWizard(command *cobra.Command, ui *uiOptions, options *inventor
 	includeTypeFilter := strings.Join(inventoryIncludedTypes(options), ", ")
 	excludeTypeFilter := strings.Join(options.excludeTypes, ", ")
 	excludeDirectoryFilter := strings.Join(options.excludeDirs, ", ")
+	includePathFilter := strings.Join(options.includePaths, ", ")
+	excludePathFilter := strings.Join(options.excludePaths, ", ")
+	excludeNameFilter := strings.Join(options.excludeNames, ", ")
+	ignoreFileFilter := strings.Join(options.ignoreFiles, ", ")
 	traversalOptions := inventoryTraversalSelections(options)
 	duplicateMode := "all"
 	if options.duplicatesOnly {
@@ -73,6 +77,25 @@ func runInventoryWizard(command *cobra.Command, ui *uiOptions, options *inventor
 				Description("Comma-separated names or relative path patterns, for example node_modules, cache/*.").
 				Value(&excludeDirectoryFilter),
 			huh.NewInput().
+				Title("Include paths (optional)").
+				Description("Root-relative globs; ** crosses directories, for example photos/**/*.png.").
+				Value(&includePathFilter),
+			huh.NewInput().
+				Title("Exclude paths (optional)").
+				Description("Root-relative globs; exclusions override inclusions.").
+				Value(&excludePathFilter),
+			huh.NewInput().
+				Title("Exclude file names (optional)").
+				Description("Comma-separated name globs, for example *.tmp, .DS_Store.").
+				Value(&excludeNameFilter),
+			huh.NewConfirm().
+				Title("Respect .gitignore files?").
+				Value(&options.respectGitIgnore),
+			huh.NewInput().
+				Title("Additional ignore files (optional)").
+				Description("Comma-separated paths to gitignore-style rule files.").
+				Value(&ignoreFileFilter),
+			huh.NewInput().
 				Title("Minimum size (optional)").
 				Description("Examples: 10MB, 10MiB.").
 				Value(&options.minimumSize).
@@ -110,11 +133,15 @@ func runInventoryWizard(command *cobra.Command, ui *uiOptions, options *inventor
 				DescriptionFunc(func() string {
 					paths := append([]string{primarySource}, splitSourcePaths(additionalSources)...)
 					return fmt.Sprintf(
-						"Sources:\n  %s\nInclude types: %s\nExclude types: %s\nExclude directories: %s\nSize: %s\nDuplicates: %s\nTraversal: %s\nOutput: %s%s",
+						"Sources:\n  %s\nInclude types: %s\nExclude types: %s\nExclude directories: %s\nInclude paths: %s\nExclude paths: %s\nExclude names: %s\nIgnore rules: %s\nSize: %s\nDuplicates: %s\nTraversal: %s\nOutput: %s%s",
 						strings.Join(paths, "\n  "),
 						fallback(strings.TrimSpace(includeTypeFilter), "all"),
 						fallback(strings.TrimSpace(excludeTypeFilter), "none"),
 						fallback(strings.TrimSpace(excludeDirectoryFilter), "none"),
+						fallback(strings.TrimSpace(includePathFilter), "all"),
+						fallback(strings.TrimSpace(excludePathFilter), "none"),
+						fallback(strings.TrimSpace(excludeNameFilter), "none"),
+						inventoryIgnoreSummary(options.respectGitIgnore, ignoreFileFilter),
 						inventorySizeSummary(options.minimumSize, options.maximumSize),
 						duplicateMode,
 						inventoryTraversalSummary(traversalOptions),
@@ -140,6 +167,10 @@ func runInventoryWizard(command *cobra.Command, ui *uiOptions, options *inventor
 	options.includeTypes = splitInventoryTypes(includeTypeFilter)
 	options.excludeTypes = splitInventoryTypes(excludeTypeFilter)
 	options.excludeDirs = splitInventoryTypes(excludeDirectoryFilter)
+	options.includePaths = splitInventoryTypes(includePathFilter)
+	options.excludePaths = splitInventoryTypes(excludePathFilter)
+	options.excludeNames = splitInventoryTypes(excludeNameFilter)
+	options.ignoreFiles = splitInventoryTypes(ignoreFileFilter)
 	options.duplicatesOnly = duplicateMode == "duplicates"
 	options.uniqueOnly = duplicateMode == "unique"
 	applyInventoryTraversalSelections(options, traversalOptions)
@@ -251,4 +282,18 @@ func inventoryOverwriteNote(path string) string {
 		return " (will be replaced)"
 	}
 	return ""
+}
+
+func inventoryIgnoreSummary(respectGitIgnore bool, ignoreFiles string) string {
+	var values []string
+	if respectGitIgnore {
+		values = append(values, ".gitignore")
+	}
+	if ignoreFiles = strings.TrimSpace(ignoreFiles); ignoreFiles != "" {
+		values = append(values, ignoreFiles)
+	}
+	if len(values) == 0 {
+		return "none"
+	}
+	return strings.Join(values, ", ")
 }

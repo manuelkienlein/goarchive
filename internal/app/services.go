@@ -156,13 +156,18 @@ type InspectionService interface {
 }
 
 type InventoryRequest struct {
-	Paths              []string
-	FollowSymlinks     bool
-	IgnoreHidden       bool
-	ExcludePaths       []string
-	ExcludeDirectories []string
-	Filter             InventoryFilter
-	Progress           progress.Reporter
+	Paths               []string
+	FollowSymlinks      bool
+	IgnoreHidden        bool
+	ExcludePaths        []string
+	IncludePathPatterns []string
+	ExcludePathPatterns []string
+	ExcludeNames        []string
+	ExcludeDirectories  []string
+	RespectGitIgnore    bool
+	IgnoreFiles         []string
+	Filter              InventoryFilter
+	Progress            progress.Reporter
 }
 
 type InventoryFilter struct {

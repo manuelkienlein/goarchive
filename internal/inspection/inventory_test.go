@@ -167,3 +167,123 @@ func TestInventoryRejectsInvalidDirectoryPattern(t *testing.T) {
 		t.Fatal("Inventory() error = nil, want invalid-pattern error")
 	}
 }
+
+func TestInventoryAppliesPathAndNamePatternsBeforeInspection(t *testing.T) {
+	root := t.TempDir()
+	for fileName, contents := range map[string]string{
+		filepath.Join("photos", "original.png"):     "original",
+		filepath.Join("photos", "preview.tmp"):      "preview",
+		filepath.Join("photos", "draft", "raw.png"): "raw",
+		filepath.Join("documents", "scan.png"):      "scan",
+	} {
+		filePath := filepath.Join(root, fileName)
+		if err := os.MkdirAll(filepath.Dir(filePath), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		writeTestFile(t, filePath, []byte(contents))
+	}
+
+	result, err := New().Inventory(context.Background(), app.InventoryRequest{
+		Paths:               []string{root},
+		IncludePathPatterns: []string{"photos/**"},
+		ExcludePathPatterns: []string{"photos/draft/**"},
+		ExcludeNames:        []string{"*.tmp"},
+	})
+	if err != nil {
+		t.Fatalf("Inventory() error = %v", err)
+	}
+	if result.ScannedFiles != 1 || len(result.Entries) != 1 || result.Entries[0].Name != "original.png" {
+		t.Errorf("filtered inventory = %#v; scanned files = %d", result.Entries, result.ScannedFiles)
+	}
+}
+
+func TestInventoryAppliesGitIgnoreFilesWithNestedNegation(t *testing.T) {
+	root := t.TempDir()
+	for _, directory := range []string{"build", "nested"} {
+		if err := os.MkdirAll(filepath.Join(root, directory), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	writeTestFile(t, filepath.Join(root, ".gitignore"), []byte("*.tmp\nbuild/\n"))
+	writeTestFile(t, filepath.Join(root, "drop.tmp"), []byte("drop"))
+	writeTestFile(t, filepath.Join(root, "keep.txt"), []byte("keep"))
+	writeTestFile(t, filepath.Join(root, "build", "generated.txt"), []byte("generated"))
+	writeTestFile(t, filepath.Join(root, "nested", ".gitignore"), []byte("!keep.tmp\n"))
+	writeTestFile(t, filepath.Join(root, "nested", "keep.tmp"), []byte("keep nested"))
+	writeTestFile(t, filepath.Join(root, "nested", "drop.tmp"), []byte("drop nested"))
+
+	result, err := New().Inventory(context.Background(), app.InventoryRequest{
+		Paths:            []string{root},
+		RespectGitIgnore: true,
+	})
+	if err != nil {
+		t.Fatalf("Inventory() error = %v", err)
+	}
+	var names []string
+	for _, entry := range result.Entries {
+		relative, err := filepath.Rel(root, entry.Path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		names = append(names, filepath.ToSlash(relative))
+	}
+	joined := strings.Join(names, ",")
+	for _, expected := range []string{".gitignore", "keep.txt", "nested/.gitignore", "nested/keep.tmp"} {
+		if !strings.Contains(joined, expected) {
+			t.Errorf("inventory %q does not contain %q", joined, expected)
+		}
+	}
+	for _, excluded := range []string{"drop.tmp", "build/generated.txt", "nested/drop.tmp"} {
+		if strings.Contains(joined, excluded) {
+			t.Errorf("inventory %q contains ignored path %q", joined, excluded)
+		}
+	}
+}
+
+func TestInventoryAppliesAdditionalIgnoreFile(t *testing.T) {
+	root := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, "generated"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	ignoreFile := filepath.Join(root, ".archiveignore")
+	writeTestFile(t, ignoreFile, []byte("generated/**\n*.bak\n"))
+	writeTestFile(t, filepath.Join(root, "generated", "result.txt"), []byte("generated"))
+	writeTestFile(t, filepath.Join(root, "document.bak"), []byte("backup"))
+	writeTestFile(t, filepath.Join(root, "document.txt"), []byte("document"))
+
+	result, err := New().Inventory(context.Background(), app.InventoryRequest{
+		Paths:       []string{root},
+		IgnoreFiles: []string{ignoreFile},
+	})
+	if err != nil {
+		t.Fatalf("Inventory() error = %v", err)
+	}
+	if len(result.Entries) != 2 {
+		t.Fatalf("entries = %#v", result.Entries)
+	}
+	if result.Entries[0].Name != ".archiveignore" || result.Entries[1].Name != "document.txt" {
+		t.Errorf("entries = %#v", result.Entries)
+	}
+}
+
+func TestInventoryRejectsInvalidPathAndIgnorePatterns(t *testing.T) {
+	root := t.TempDir()
+	for name, request := range map[string]app.InventoryRequest{
+		"path": {Paths: []string{root}, IncludePathPatterns: []string{"[invalid"}},
+		"name": {Paths: []string{root}, ExcludeNames: []string{"directory/file"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if _, err := New().Inventory(context.Background(), request); err == nil {
+				t.Fatal("Inventory() error = nil, want invalid-pattern error")
+			}
+		})
+	}
+
+	ignoreFile := filepath.Join(root, ".archiveignore")
+	writeTestFile(t, ignoreFile, []byte("[invalid\n"))
+	if _, err := New().Inventory(context.Background(), app.InventoryRequest{
+		Paths: []string{root}, IgnoreFiles: []string{ignoreFile},
+	}); err == nil || !strings.Contains(err.Error(), ".archiveignore:1") {
+		t.Fatalf("Inventory() error = %v, want ignore file and line", err)
+	}
+}
