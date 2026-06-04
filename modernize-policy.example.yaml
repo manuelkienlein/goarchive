@@ -32,3 +32,16 @@ policies:
     compression_level: 9
     video_codec: av1
     video_container: mp4
+
+  # Current Office files are otherwise considered current. This policy makes
+  # an explicit, review-required migration to open ODF formats.
+  open-documents:
+    extends: compatible
+    rules:
+      rtf: odt
+      doc: odt
+      docx: odt
+      xls: ods
+      xlsx: ods
+      ppt: odp
+      pptx: odp

@@ -426,7 +426,7 @@ read-only. `modernize plan` ist ein Alias.
 | `--compression-level <1..9>` | `5` | Stärke für H.264/HEVC/AV1 und bei `compact` für WebP; explizit gesetzt erzwingt der Level eine Video-Neukodierung |
 | `--video-codec <codec>` | Profildefault | Videoziel `h264`, `hevc`, `av1` oder `ffv1` |
 | `--video-container <format>` | Profildefault | Videocontainer `mp4`, `webm` oder `mkv` |
-| `--rule <source=target>` | – | Wiederholbare Regel, etwa `wav=m4a` oder `avi=webm` |
+| `--rule <source=target>` | – | Wiederholbare Regel, etwa `wav=m4a`, `docx=odt` oder `pptx=pdf` |
 | `--exclude-format <format>` | – | Erkanntes Format ausnehmen; wiederholbar |
 | `--pdfa-icc-profile <pfad>` | automatische Suche | sRGB-Profil für PDF/A |
 | `--strict-pdfa` | `false` | Formale PDF/A-2b-Prüfung mit veraPDF verlangen |
@@ -452,7 +452,7 @@ Validierungsschritte.
 | `--compression-level <1..9>` | `5` | Stärke für H.264/HEVC/AV1 und bei `compact` für WebP; explizit gesetzt erzwingt der Level eine Video-Neukodierung |
 | `--video-codec <codec>` | Profildefault | Videoziel `h264`, `hevc`, `av1` oder `ffv1` |
 | `--video-container <format>` | Profildefault | Videocontainer `mp4`, `webm` oder `mkv` |
-| `--rule <source=target>` | – | Wiederholbare Regelüberschreibung |
+| `--rule <source=target>` | – | Wiederholbare Regelüberschreibung, etwa `docx=pdf` oder `xlsx=ods` |
 | `--exclude-format <format>` | – | Erkanntes Format ausnehmen |
 | `--pdfa-icc-profile <pfad>` | automatische Suche | sRGB-Profil für PDF/A |
 | `--strict-pdfa` | `false` | Formale PDF/A-2b-Prüfung mit veraPDF verlangen |
@@ -468,6 +468,15 @@ Zielbaum. `suffix` erzeugt nur modernisierte Kopien neben den Quellen.
 `replace` ersetzt die Quellen in einer rückrollbaren Commit-Phase und verlangt
 `--yes`. Details zu Profilen, Regeln, Abhängigkeiten und Grenzen stehen in der
 [Modernisierungsdokumentation](modernization.md).
+
+RTF wird standardmäßig ohne externe Office-Installation nach ODT konvertiert;
+`--rule rtf=pdf` und `--rule docx=pdf` verwenden ebenfalls Pure-Go-Converter.
+DOC, XLS und PPT erhalten moderne OOXML-Ziele und benötigen dafür LibreOffice.
+LibreOffice bleibt außerdem für nicht nativ abgedeckte Writer-, Calc- und
+Impress-Ziele nötig, beispielsweise `--rule docx=odt`, `--rule xlsx=ods` oder
+`--rule pptx=pdf`. Aktuelle Office-Formate bleiben ohne Regel unverändert.
+Alle Office-Ergebnisse haben wegen möglicher semantischer Änderungen die
+Sicherheitsstufe `review`.
 
 ## Sonstige Kommandos
 

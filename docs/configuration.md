@@ -124,6 +124,15 @@ gemeldet, statt unbemerkt ignoriert zu werden.
 | `pdfa_icc_profile` | automatische Suche | sRGB-ICC-Profil für PDF/A |
 | `strict_pdfa` | `false` | Formale veraPDF-Prüfung verlangen |
 
+Dokumentregeln können beispielsweise `rtf: pdf`, `docx: odt`, `docx: pdf`,
+`xlsx: ods` oder `pptx: odp` auswählen. RTF → ODT/PDF und DOCX → PDF laufen
+nativ in GoArchive; die übrigen Office-Ziele benötigen LibreOffice. Der Alias
+`odf` wählt passend zur erkannten Dokumentfamilie ODT, ODS oder ODP. Bei einer
+Office-Quelle bezeichnet `pdf` eine normale PDF-Ausgabe des ausgewählten
+Dokument-Converters, während `pdfa` weiterhin das PDF/A-2b-Ziel für bereits
+vorhandene PDF- oder PostScript-Quellen meint. Office-Ausgaben bleiben wegen
+möglicher Layout- und Semantikänderungen immer prüfpflichtig.
+
 Relative ICC-Pfade werden relativ zur geladenen `.goarchive.yaml` aufgelöst.
 Die Standardpolicy kann pro Aufruf über `--policy <name>` gewechselt werden.
 Ohne `default_policy` gilt weiterhin das eingebaute Profil `compatible`, bis

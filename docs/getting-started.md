@@ -245,6 +245,29 @@ benötigt Ghostscript und ein sRGB-ICC-Profil. Die CLI validiert eine Baseline
 selbst; `--strict-pdfa` verlangt zusätzlich veraPDF. Details stehen in der
 [Modernisierungsdokumentation](modernization.md).
 
+RTF → ODT/PDF und DOCX → PDF funktionieren direkt im GoArchive-Binary ohne
+LibreOffice. Aktuelle Office-Dateien brauchen weiterhin eine explizite Regel:
+
+```bash
+./bin/goarchive modernize scan ./dokumente
+./bin/goarchive modernize run ./alt.rtf --mode suffix
+./bin/goarchive modernize run ./alt.rtf --mode suffix --rule rtf=pdf
+./bin/goarchive modernize run ./bericht.docx --mode suffix --rule docx=pdf
+```
+
+Für alte DOC/XLS/PPT-Dateien, RTF → DOCX, DOCX → ODT sowie Tabellen- und
+Präsentationskonvertierungen nutzt GoArchive weiterhin LibreOffice im
+Headless-Modus. Auf macOS kann es mit `brew install --cask libreoffice`
+installiert werden:
+
+```bash
+./bin/goarchive modernize run ./bericht.docx --mode suffix --rule docx=odt
+```
+
+Alle Office-Ausgaben bleiben `review`: Inhaltsformat und Lesbarkeit werden
+technisch geprüft, Layout, Schriften, Formeln, Makros, Links und eingebettete
+Objekte müssen aber fachlich mit dem Original verglichen werden.
+
 ## 5. Archiv erstellen
 
 In einem interaktiven Terminal kann der geführte Ablauf Repository,
@@ -352,6 +375,7 @@ SHA-256-Prüfung jeder tatsächlich geschriebenen Datei bleibt aktiv.
 
 `... cannot run: missing ...`
 : Der Scan hat eine gültige Empfehlung gefunden, aber FFmpeg/ffprobe,
+  LibreOffice für eine nicht nativ abgedeckte Office-Konvertierung,
   Ghostscript, bei `--strict-pdfa` veraPDF, ein ICC-Profil oder ein benötigter Encoder fehlt. Mit
   `modernize scan` wird die konkrete Abhängigkeit angezeigt.
 

@@ -31,6 +31,17 @@ modernize:
       video_codec: av1
       video_container: mp4
 
+    open-documents:
+      extends: compatible
+      rules:
+        rtf: odt
+        doc: odt
+        docx: odt
+        xls: ods
+        xlsx: ods
+        ppt: odp
+        pptx: odp
+
 repositories:
   local-main:
     description: Local archive for development and offline backups
