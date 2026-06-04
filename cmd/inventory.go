@@ -187,7 +187,7 @@ func newInventoryCmd(service app.InventoryService, ui *uiOptions) *cobra.Command
 	flags.BoolVar(&options.duplicatesOnly, "duplicates", false, "export only files whose SHA-256 occurs more than once")
 	flags.BoolVar(&options.uniqueOnly, "unique", false, "export only files whose SHA-256 occurs once")
 	flags.BoolVar(&options.followSymlinks, "follow-symlinks", false, "follow symbolic links")
-	flags.BoolVar(&options.ignoreHidden, "ignore-hidden", false, "ignore dot-prefixed files and directories")
+	flags.BoolVar(&options.ignoreHidden, "ignore-hidden", false, "ignore hidden files, directories, and common OS metadata")
 	flags.BoolVarP(&options.force, "force", "f", false, "replace an existing output file")
 	command.MarkFlagsMutuallyExclusive("duplicates", "unique")
 	return command

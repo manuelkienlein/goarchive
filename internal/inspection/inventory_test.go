@@ -115,6 +115,8 @@ func TestInventoryIgnoresHiddenFilesAndPrunesHiddenDirectories(t *testing.T) {
 	root := t.TempDir()
 	writeTestFile(t, filepath.Join(root, "visible.txt"), []byte("visible"))
 	writeTestFile(t, filepath.Join(root, ".hidden.txt"), []byte("hidden"))
+	writeTestFile(t, filepath.Join(root, ".DS_Store"), []byte("finder metadata"))
+	writeTestFile(t, filepath.Join(root, "Thumbs.db"), []byte("windows metadata"))
 	hiddenDirectory := filepath.Join(root, ".cache")
 	if err := os.Mkdir(hiddenDirectory, 0o700); err != nil {
 		t.Fatal(err)

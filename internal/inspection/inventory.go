@@ -137,7 +137,10 @@ func (*Service) Inventory(ctx context.Context, request app.InventoryRequest) (ap
 }
 
 func hiddenEntry(_ string, info os.FileInfo) bool {
-	return strings.HasPrefix(info.Name(), ".")
+	name := info.Name()
+	return strings.HasPrefix(name, ".") ||
+		strings.EqualFold(name, "Thumbs.db") ||
+		platformHiddenEntry(info)
 }
 
 type directoryExcluder struct {
