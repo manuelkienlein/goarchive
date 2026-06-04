@@ -48,6 +48,9 @@ go run . inspect formats ./photos
 go run . inventory create ./photos --output ./inventory.csv
 go run . inventory create ./photos --type png --min-size 10MiB --duplicates --output ./large-duplicate-pngs.csv
 go run . inventory compare ./old.csv ./new.csv --output ./inventory-changes.csv
+go run . modernize policy list
+go run . modernize policy show mac-compatible --policy-file ./modernize-policy.example.yaml
+go run . modernize policy validate ./modernize-policy.example.yaml
 go run . modernize scan ./photos ./documents
 go run . modernize scan ./media --policy-file ./modernize-policy.example.yaml
 go run . modernize scan ./media --policy-file ./modernize-policy.example.yaml --policy maximum-compression
@@ -180,6 +183,10 @@ in `.goarchive.yaml` liegen oder als streng versionierter Katalog über
 `--policy-file` geladen werden. `--policy` wählt beispielsweise zwischen
 `archive-master`, `mac-compatible` und `maximum-compression`. CLI-Flags haben
 Vorrang; eine explizite Policy-Datei ersetzt den persönlichen Config-Katalog.
+`modernize policy list` und `modernize policy show <name>` machen den aktiven
+Katalog und die aus dem Basisprofil geerbten Werte sichtbar.
+`modernize policy validate <datei>` prüft einen eigenständigen Katalog strikt,
+ohne dafür die lokale `.goarchive.yaml` laden zu müssen.
 Der Provenance-Bericht speichert Policy-Namen und effektiv verwendete Werte mit
 ab.
 

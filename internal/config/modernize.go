@@ -41,6 +41,49 @@ type ModernizePolicyConfig struct {
 	StrictPDFA       *bool             `mapstructure:"strict_pdfa" yaml:"strict_pdfa,omitempty"`
 }
 
+// EffectiveModernizePolicy contains the values of a named policy after its
+// built-in base profile and scalar defaults have been applied. Rules and
+// exclusions remain the custom overlays declared by the named policy.
+type EffectiveModernizePolicy struct {
+	Extends          string
+	CompressionLevel int
+	VideoCodec       string
+	VideoContainer   string
+	Rules            map[string]string
+	ExcludeFormats   []string
+	PDFAICCProfile   string
+	StrictPDFA       bool
+}
+
+// Effective validates and resolves a policy for display and inspection.
+func (policy ModernizePolicyConfig) Effective() (EffectiveModernizePolicy, error) {
+	if err := policy.validate(); err != nil {
+		return EffectiveModernizePolicy{}, err
+	}
+	codec, container, err := effectivePolicyVideoTarget(policy)
+	if err != nil {
+		return EffectiveModernizePolicy{}, err
+	}
+	level := 5
+	if policy.CompressionLevel != nil {
+		level = *policy.CompressionLevel
+	}
+	strictPDFA := false
+	if policy.StrictPDFA != nil {
+		strictPDFA = *policy.StrictPDFA
+	}
+	return EffectiveModernizePolicy{
+		Extends:          policy.Extends,
+		CompressionLevel: level,
+		VideoCodec:       codec,
+		VideoContainer:   container,
+		Rules:            cloneStringMap(policy.Rules),
+		ExcludeFormats:   append([]string(nil), policy.ExcludeFormats...),
+		PDFAICCProfile:   policy.PDFAICCProfile,
+		StrictPDFA:       strictPDFA,
+	}, nil
+}
+
 // LoadModernizePolicyFile reads a strict, versioned YAML catalog. Unknown
 // fields and multiple YAML documents are rejected so misspelled settings never
 // silently fall back to a built-in default.

@@ -142,6 +142,18 @@ Policies und ersetzt den obigen Katalog für den Aufruf vollständig;
 eigenständige Schema, die genaue Priorität und alle Regelziele beschreibt die
 [Modernisierungsdokumentation](modernization.md#policies-config-und-einzelne-overrides).
 
+Der konfigurierte Katalog kann direkt inspiziert werden:
+
+```bash
+goarchive modernize policy list
+goarchive modernize policy show mac-compatible
+```
+
+Für eine separate Datei ergänzen `--policy-file <datei>` bei `list` und
+`show` den alternativen Katalog. `goarchive modernize policy validate
+<datei>` validiert ausschließlich diese eigenständige Datei und lädt dabei
+absichtlich keine möglicherweise vorhandene `.goarchive.yaml`.
+
 ## Repository-Einstellungen
 
 | Feld | Pflicht | Beschreibung |
@@ -241,7 +253,8 @@ Die Ausgabe nennt neben Repository-Anzahl und globalen Werten auch die Anzahl
 definierter Policies, die Standardpolicy, deren Basisprofil,
 Kompressionslevel sowie Regel- und Ausschlussanzahl. Eine nur für einen einzelnen Aufruf über
 `--policy-file` geladene Datei erscheint dort nicht; deren vollständig
-aufgelöste Werte zeigt `modernize scan` in seiner ersten Ausgabezeile.
+aufgelöste Werte zeigen `modernize policy show --policy-file` und
+`modernize scan`.
 
 ## Konfiguration über die CLI ändern
 

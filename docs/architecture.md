@@ -373,7 +373,10 @@ jeweils einen Katalog mehrerer Policies. Eine Policy-Datei ersetzt den
 Config-Katalog vollständig; Flags gewinnen feldweise, Regeln gewinnen je
 normalisiertem Quellformat. `extends` darf nur auf ein eingebautes Profil
 zeigen, wodurch Auflösung ohne rekursive Vererbung oder Zyklenerkennung möglich
-bleibt. Video-Dateien erhalten, sofern verfügbar,
+bleibt. `modernize policy list|show` inspiziert den aktiven oder einen explizit
+angegebenen Katalog über dieselbe Auflösung. `modernize policy validate` nutzt
+den strikten Loader isoliert und überspringt die Hauptconfig, damit portable
+Policy-Dateien unabhängig geprüft werden können. Video-Dateien erhalten, sofern verfügbar,
 zusätzlich eine `ffprobe`-Analyse ihrer Streams. Regeln entscheiden nicht nur
 über eine Endung, sondern über benannte Presets wie `mp4-copy-h264`,
 `mp4-copy-hevc`, `mp4-copy-av1`, `mkv-ffv1`, `mp4-h264`, `mp4-hevc`,

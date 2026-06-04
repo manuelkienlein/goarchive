@@ -285,6 +285,24 @@ Die Auflösung ist deterministisch. Von hoher zu niedriger Priorität gilt:
 3. `default_policy` aus dem aktiven Katalog,
 4. das über `extends` referenzierte eingebaute Profil.
 
+Der aktive Katalog und seine aufgelösten Werte lassen sich prüfen, ohne einen
+Dateibestand zu scannen:
+
+```bash
+goarchive modernize policy list
+goarchive modernize policy show mac-compatible
+goarchive modernize policy list --policy-file ./modernize-policy.yaml
+goarchive modernize policy show maximum-compression \
+  --policy-file ./modernize-policy.yaml
+```
+
+`list` sortiert alle Namen und markiert die Standardpolicy mit `*`. `show`
+zeigt neben der Quelle auch die aus `extends` geerbten Werte. Ein nicht
+gesetzter Kompressionslevel erscheint deshalb als effektiver Standard `5`, ein
+`compact`-Profil ohne Codec-Override beispielsweise als `av1/webm`. Regeln und
+Ausschlüsse sind dagegen ausschließlich die in der benannten Policy
+deklarierten Overlays.
+
 Ohne Custom-Policy gilt weiterhin direkt das eingebaute Profil `compatible`
 oder der Wert von `--profile`. Eine explizite Policy-Datei ersetzt den gesamten
 Policy-Katalog der Hauptkonfiguration. Das verhindert, dass eine portable
@@ -382,6 +400,19 @@ sein. Relative ICC-Pfade beziehen sich auf das Verzeichnis der Policy-Datei.
 Ein vollständiges Beispiel liegt als
 [`modernize-policy.example.yaml`](../modernize-policy.example.yaml) im
 Projekt.
+
+Vor einem Scan oder einer Massenkonvertierung kann der eigenständige Katalog
+isoliert geprüft werden:
+
+```bash
+goarchive modernize policy validate ./modernize-policy.yaml
+```
+
+Bei Erfolg nennt der Befehl den absoluten Pfad, `schema_version`,
+`default_policy` und die Anzahl der Policies. Er lädt bewusst nicht die lokale
+`.goarchive.yaml`; deren Zustand kann die Validierung der portablen Datei daher
+nicht beeinflussen. Ein fachlicher oder syntaktischer Fehler führt zu einem
+Exit-Code ungleich `0` und einer konkreten Fehlermeldung.
 
 | Katalog-Feld | Werte | Wirkung |
 | --- | --- | --- |
