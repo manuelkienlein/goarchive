@@ -370,48 +370,49 @@ Manifest-Prüfsumme geprüft.
 
 ## Modernisierung
 
-### `modernize plan <path>...`
+### `modernize scan <path>...`
 
-Erkennt Legacy-Kandidaten anhand des Dateiinhalts und gruppiert Empfehlungen
-nach Quellformat, Ziel, Sicherheitsstufe und Profil. Der Befehl verändert keine
-Dateien. `input_bytes` zählt nur die vorgeschlagenen Kandidaten; `skipped`
-enthält bereits moderne, unbekannte oder nicht durch eine Policy abgedeckte
-Dateien.
-
-| Option | Bedeutung |
-| --- | --- |
-| `--target-format <format>` | Policy-Ziel überschreiben; abweichende Ziele werden als `review` markiert |
-| `--follow-symlinks` | Symlinks bei der Analyse verfolgen |
-| `--target <pfad>` | Reserviertes Ziel für einen späteren Run |
-
-Details zu den eingebauten Regeln stehen in der
-[Modernisierungsdokumentation](modernization.md).
-
-### `modernize run <path>... --target <pfad>`
-
-Führt registrierte, sichere Konverter in einem separaten Ziel aus. Derzeit ist
-BMP→PNG verfügbar. Verzeichnisquellen erhalten im Ziel ein Verzeichnis mit dem
-Namen der Quelle; eine einzelne Datei wird direkt unter dem Ziel abgelegt.
-Nicht unterstützte Formate werden gezählt und übersprungen.
-
-Die Inventur verwendet Spinner mit laufenden Zählern. Sobald alle Kandidaten
-bekannt sind, zeigt der Run eine bytebasierte Progressbar, den aktuellen
-Quellpfad und Teilschritte wie Hashing, Konvertierung, Validierung und
-Veröffentlichung. Das abschließende Veröffentlichen von `modernization.json`
-ist eine eigene Statusphase.
-
-Jede Ausgabe wird zunächst temporär geschrieben, erneut dekodiert und Pixel
-für Pixel mit dem BMP verglichen. Erst danach wird sie atomar ohne
-Überschreiben veröffentlicht. `modernization.json` wird zuletzt als
-Provenance-Bericht geschrieben. Schlägt ein Lauf fehl, entfernt GoArchive die
-von diesem Lauf bereits veröffentlichten Bilddateien wieder.
+Analysiert Formate und Video-Codecs, gruppiert begründete Empfehlungen und
+prüft, ob die benötigten Backends und Encoder verfügbar sind. Der Befehl ist
+read-only. `modernize plan` ist ein Alias.
 
 | Option | Standard | Bedeutung |
 | --- | --- | --- |
-| `--target <pfad>` | – | Separates Ziel; erforderlich und außerhalb aller Quellen |
-| `--target-format <format>` | Policy-Ziel | Explizites Ziel; beim Run ist derzeit nur `png` für BMP registriert |
+| `--profile <name>` | `compatible` | `compatible`, `archive`, `balanced` oder `compact` |
+| `--compression-level <1..9>` | `5` | Nur für `compact`: Stärke der verlustbehafteten Bild-/Videokompression; höher bedeutet kleiner und verlustbehafteter |
+| `--rule <source=target>` | – | Wiederholbare Regel, etwa `wav=m4a` oder `avi=webm` |
+| `--exclude-format <format>` | – | Erkanntes Format ausnehmen; wiederholbar |
+| `--pdfa-icc-profile <pfad>` | automatische Suche | sRGB-Profil für PDF/A |
+| `--strict-pdfa` | `false` | Formale PDF/A-2b-Prüfung mit veraPDF verlangen |
+| `--follow-symlinks` | `false` | Symlinks bei der Analyse verfolgen |
+
+### `modernize run <path>...`
+
+Erzeugt sämtliche Ausgaben zuerst temporär, validiert sie und veröffentlicht
+erst danach. Vorhandene Ziele werden nie überschrieben. Der abschließende
+JSON-Provenance-Bericht enthält SHA-256, Größen, Konverterparameter und
+Validierungsschritte.
+
+| Option | Standard | Bedeutung |
+| --- | --- | --- |
+| `--mode <mode>` | `directory` | `directory`, `suffix` oder `replace` |
+| `--target <pfad>` | – | Leeres Ziel; nur im `directory`-Modus und dort erforderlich |
+| `--suffix <text>` | `_archive` | Namenszusatz im `suffix`-Modus |
+| `--report <pfad>` | modusabhängig | Expliziter Pfad für den Provenance-Bericht |
+| `--yes` | `false` | Quellersetzung im `replace`-Modus bestätigen |
+| `--profile <name>` | `compatible` | `compatible`, `archive`, `balanced` oder `compact` |
+| `--compression-level <1..9>` | `5` | Nur für `compact`: Stärke der verlustbehafteten Bild-/Videokompression; höher bedeutet kleiner und verlustbehafteter |
+| `--rule <source=target>` | – | Wiederholbare Regelüberschreibung |
+| `--exclude-format <format>` | – | Erkanntes Format ausnehmen |
+| `--pdfa-icc-profile <pfad>` | automatische Suche | sRGB-Profil für PDF/A |
+| `--strict-pdfa` | `false` | Formale PDF/A-2b-Prüfung mit veraPDF verlangen |
 | `--follow-symlinks` | `false` | Symlinks beim Scan verfolgen |
-| `--keep-originals=<bool>` | `true` | Muss aktiviert bleiben; Quelllöschung ist nicht implementiert |
+
+`directory` spiegelt alle regulären Dateien und modernisiert Kandidaten im
+Zielbaum. `suffix` erzeugt nur modernisierte Kopien neben den Quellen.
+`replace` ersetzt die Quellen in einer rückrollbaren Commit-Phase und verlangt
+`--yes`. Details zu Profilen, Regeln, Abhängigkeiten und Grenzen stehen in der
+[Modernisierungsdokumentation](modernization.md).
 
 ## Sonstige Kommandos
 

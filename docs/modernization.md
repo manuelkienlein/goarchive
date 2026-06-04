@@ -1,122 +1,340 @@
-# Modernisierung
+# Dateibestände modernisieren
 
-`modernize plan` untersucht Dateien read-only und schlägt für ausgewählte
-Legacy-Formate ein moderneres oder offeneres Zielformat vor. Der Planner ist
-eine Entscheidungshilfe: Er konvertiert, verschiebt und löscht keine Dateien.
-
-```bash
-goarchive modernize plan ./photos ./documents
-```
-
-Die Erkennung verwendet eine breite Magic-Byte- und Strukturprüfung des
-Dateiinhalts. Bei ZIP-Containern wertet sie zusätzlich MIME-Metadaten, Office-
-Content-Types und charakteristische Paketpfade aus. Eine irreführende
-Dateiendung allein löst deshalb keine Modernisierungsempfehlung aus.
-
-In einem interaktiven Terminal werden Traversierung und Formaterkennung als
-laufende Statusphasen angezeigt. Weil der Planner den Dateibaum nicht nur für
-eine Prozentberechnung doppelt liest, ist der Gesamtumfang dabei zunächst
-unbekannt und wird als Spinner mit Zählern dargestellt.
-
-## Ausgabe
-
-Der Bericht enthält:
-
-- `candidates`: Dateien, für deren erkanntes Format eine Policy existiert,
-- `skipped`: moderne, unbekannte oder noch nicht abgedeckte Dateien,
-- `input_bytes`: Gesamtgröße der Kandidaten,
-- eine Gruppierung nach Quellformat, Ziel, Sicherheitsstufe und Profil,
-- eine Begründung je Empfehlung.
-
-## Sicherheitsstufen
-
-`lossless-content`
-: Der wesentliche Dateiinhalt kann verlustfrei übertragen werden, etwa
-  Rasterpixel oder PCM-Audiosamples. Metadaten müssen trotzdem geprüft werden.
-
-`review`
-: Struktur, Layout, Metadaten, Codecs, Ebenen oder Verschlüsselung können nicht
-  pauschal sicher migriert werden. Vor einem späteren Run sind ein passender
-  Konverter und Ergebnisvalidierung erforderlich.
-
-## Eingebaute Policies
-
-| Quelle | Vorgeschlagenes Ziel | Einstufung | Profil |
-| --- | --- | --- | --- |
-| BMP | PNG | `lossless-content` | `lossless-raster` |
-| WAV | FLAC | `lossless-content` | `lossless-audio` |
-| RTF | ODT | `review` | `open-document` |
-| Microsoft Office (OLE, DOC, XLS, PPT, PUB) | ODF oder OOXML | `review` | `office-open-format` |
-| Photoshop | TIFF | `review` | `archival-image` |
-| AVI | Matroska | `review` | `archival-video` |
-| QuickTime | Matroska | `review` | `archival-video` |
-| RAR | ZIP | `review` | `open-archive-container` |
-
-Diese Tabelle ist keine allgemeingültige Aussage, dass jedes Zielformat besser
-ist. Beispielsweise können PSD-Ebenen, Office-Makros oder Video-Codecs eine
-Migration ungeeignet machen. Die Begründung in der CLI-Ausgabe nennt deshalb
-den wichtigsten Prüfpunkt.
-
-## Optionen
-
-Ein Ziel kann für alle bereits von einer Policy erkannten Kandidaten
-überschrieben werden:
+`modernize` ist ein eigenständiger Migrationsworkflow. Er erkennt Formate anhand
+des Inhalts, untersucht bei Videos zusätzlich die enthaltenen Codecs und trennt
+eine unverbindliche Empfehlung strikt von der tatsächlichen Konvertierung.
 
 ```bash
-goarchive modernize plan ./photos --target-format avif
+goarchive modernize scan ./altbestand
 ```
 
-Weicht dieses Ziel von der eingebauten Empfehlung ab, wird die Sicherheitsstufe
-automatisch `review`. GoArchive behauptet damit nicht, dass eine möglicherweise
-verlustbehaftete Umwandlung inhaltserhaltend sei.
+Der Scan verändert nichts. Er weist je Formatgruppe aus:
 
-Symlinks werden standardmäßig nur gezählt und nicht verfolgt:
+- Kategorie, erkanntes Format und Medientyp,
+- erkannte Video-Codecs, sofern `ffprobe` verfügbar ist,
+- Zielformat und konkretes Konvertierungs-Preset,
+- Sicherheitsstufe und Begründung,
+- betroffene Dateien und Datenmenge,
+- ob alle benötigten Programme und Encoder installiert sind.
+
+`plan` bleibt ein Alias für `scan`.
+
+## Profile
+
+Das Profil ist eine zusammenhängende Strategie, keine pauschale Aussage, dass
+ein Format immer „besser“ ist.
+
+| Profil | Bilder | Audio | Legacy-Video | Ziel |
+| --- | --- | --- | --- | --- |
+| `compatible` (Standard) | BMP/Legacy-Raster → PNG | WAV/AIFF/AU → AAC in M4A | Stream-Copy oder H.264/AVC + AAC in MP4 | kleinere Dateien und möglichst breite Wiedergabe |
+| `archive` | BMP/Legacy-Raster → PNG | WAV/AIFF/AU → FLAC | FFV1 + FLAC in Matroska | Erhaltung vor Dateigröße |
+| `balanced` | BMP/Legacy-Raster → PNG | WAV/AIFF/AU → AAC in M4A | Stream-Copy oder HEVC/H.265 + AAC in MP4 | bessere Kompression bei weiterhin guter Geräteunterstützung |
+| `compact` | BMP, PNG, JPEG, TIFF und Legacy-Raster → WebP | WAV/AIFF/AU → AAC in M4A | AV1 + Opus in WebM | einstellbare, moderne Kompression |
+
+Alle Profile verwenden PDF → PDF/A-2b. `compatible`, `balanced` und `compact`
+sind für Audio und Video ausdrücklich verlustbehaftet, sofern
+kein Stream-Copy möglich ist. Für Bilder arbeitet nur `compact`
+verlustbehaftet; die übrigen Profile behalten BMP und Legacy-Raster als PNG.
+Ein bereits
+verlustbehaftetes Signal wird durch eine spätere FLAC- oder FFV1-Kodierung nicht
+wieder zum Original; `decoded-lossless` bedeutet nur, dass ab dem dekodierten
+Signal kein weiterer Verlust beabsichtigt ist.
+
+Das Profil `archive` ist absichtlich kein Kompressionsprofil: FFV1 speichert
+dekodierte Frames verlustfrei und kann deshalb um ein Vielfaches größer als ein
+bereits komprimiertes MOV werden. Matroska/FFV1 ist außerdem kein allgemeines
+Finder-/QuickTime-Wiedergabeformat. Es bleibt vollständig erhalten, wird aber
+nur bewusst mit `--profile archive` ausgewählt. Für normale Massenbestände ist
+`compatible` der Standard.
 
 ```bash
-goarchive modernize plan ./photos --follow-symlinks
+goarchive modernize scan ./videos --profile compact
 ```
 
-## Ausführen
+### Kompressionsstärke für `compact`
 
-Der erste registrierte Konverter überträgt erkannte BMP-Raster verlustfrei nach
-PNG:
+Mit `--compression-level 1..9` wird die verlustbehaftete Kompression von
+Videos und statischen Bildern gemeinsam gesteuert. Standard ist `5`; ein
+höherer Wert erzeugt in der Regel kleinere Dateien, verwirft aber mehr
+Bildinformation und benötigt durch das gründlichere Preset mehr Rechenzeit.
+Audio bleibt bei AAC beziehungsweise Opus mit dem profilfesten Bitratenziel.
 
 ```bash
-goarchive modernize run ./photos --target ./modernized
+goarchive modernize scan ./medien --profile compact --compression-level 7
+goarchive modernize run ./medien \
+  --profile compact \
+  --compression-level 7 \
+  --mode suffix
 ```
 
-Eine Verzeichnisquelle `./photos` wird unter `./modernized/photos` abgebildet.
-Bei einer einzelnen Quelldatei liegt die PNG-Datei direkt im Ziel. Die
-Dateiendung ist für die Auswahl nicht maßgeblich; entscheidend ist der erkannte
-Dateiinhalt.
+| Level | WebP-Qualität | AV1 CRF | SVT-AV1-Preset | Einordnung |
+| ---: | ---: | ---: | ---: | --- |
+| 1 | 95 | 18 | 8 | sehr hohe Qualität, geringste Platzersparnis |
+| 2 | 90 | 21 | 8 | hohe Qualität |
+| 3 | 85 | 24 | 7 | vorsichtig |
+| 4 | 80 | 27 | 7 | moderat |
+| 5 | 75 | 30 | 6 | Standard |
+| 6 | 68 | 34 | 6 | deutlich |
+| 7 | 60 | 38 | 5 | stark |
+| 8 | 50 | 43 | 5 | sehr stark |
+| 9 | 40 | 48 | 4 | maximale vorgesehene Platzersparnis |
 
-Für jede Konvertierung führt GoArchive folgende Prüfungen aus:
+CRF ist qualitätsorientiert und garantiert keine exakte Dateigröße. Deshalb
+prüft GoArchive zusätzlich die reale Ausgabegröße und veröffentlicht ein
+verlustbehaftetes Bild oder Video nur, wenn es kleiner als die Quelle ist.
+Animationen wie GIF, Ebenendateien wie PSD und bereits vorhandene WebP-Dateien
+werden von dieser automatischen Bildregel bewusst nicht erfasst. Metadaten und
+Farbprofile können bei der Bildtranskodierung entfallen; die Originale sollten
+deshalb im `suffix`- oder `directory`-Modus aufbewahrt werden.
 
-1. SHA-256 und Größe der Quelle vor der Konvertierung erfassen,
-2. BMP dekodieren und PNG temporär kodieren,
-3. das Ergebnis erneut dekodieren sowie Dimensionen und RGBA-Pixel vergleichen,
-4. die Quelle erneut hashen, um Änderungen während des Laufs zu erkennen,
-5. das Ergebnis atomar veröffentlichen und `modernization.json` zuletzt
-   schreiben.
+## Eingebaute Regeln
 
-Nach der Inventur zeigt der Run eine bytebasierte Progressbar über alle
-Kandidaten sowie den aktuell konvertierten Quellpfad. Innerhalb einer Datei
-werden Hashing, Konvertierung, Validierung, erneute Quellprüfung und
-Veröffentlichung benannt. Das Veröffentlichen des Provenance-Berichts wird
-anschließend als eigene Statusphase dargestellt.
+| Quelle | Standardziel | Status |
+| --- | --- | --- |
+| BMP | PNG mit exaktem RGBA-Pixelvergleich; in `compact` WebP | PNG intern; WebP mit FFmpeg-Dekodierung und internem Encoder |
+| PNG, JPEG, TIFF | nur in `compact`: verlustbehaftetes WebP | ausführbar mit FFmpeg-Dekodierung und internem WebP-Encoder |
+| TGA 2.0, PCX, SGI, Sun Raster, XPM, PBM/PGM/PPM | PNG | ausführbar mit FFmpeg |
+| WAV, AIFF, AU | FLAC oder M4A/AAC je Profil | ausführbar mit FFmpeg |
+| WMA | FLAC oder M4A/AAC je Profil | ausführbar, aber vorhandener Verlust bleibt |
+| AVI, MOV, WMV/ASF, FLV, MPEG, 3GP, RealMedia und erkannte Legacy-Codecs | MP4-Stream-Copy, MP4/HEVC, MKV/FFV1 oder WebM/AV1 | ausführbar mit FFmpeg |
+| Nicht als PDF/A gekennzeichnetes PDF, PostScript | PDF/A-2b | ausführbar mit Ghostscript; veraPDF ist optional |
+| PSD | manuelle Ebenen-/Master-Strategie | nur Empfehlung |
+| DOC, XLS, PPT, PUB, RTF, Lotus 1-2-3 | OOXML oder ODF | nur Empfehlung |
+| RAR | bewusstes Repacking in ein offenes Archivformat | nur Empfehlung |
+| Flash, MOBI, EOT | medien-/anwendungsspezifisches modernes Ziel | nur Empfehlung |
 
-Der Provenance-Bericht enthält Quell- und Zielpfad, Formate, Größen, SHA-256,
-Konvertername und -version, Parameter sowie die ausgeführten Prüfungen.
-Originale werden nie gelöscht. Bestehende Zieldateien, Symlink-Komponenten im
-Ziel und ein Ziel innerhalb oder oberhalb einer Quelle werden abgelehnt. Bei
-einem Fehler werden bereits veröffentlichte Ausgaben desselben Laufs entfernt.
+Moderne beziehungsweise nicht von einer Modernisierungsregel betroffene
+Formate werden als `current` gezählt. Inhaltlich nicht identifizierbare Dateien
+erscheinen separat als `unknown`; GoArchive leitet für sie bewusst keine
+Konvertierung aus der Dateiendung ab.
+Enthält ein MOV bereits H.264 und nur MP4-kompatible Audiospuren, kopiert
+`compatible` die Streams unverändert nach MP4. `balanced` kann zusätzlich HEVC
+unverändert übernehmen und setzt dafür den weit verbreiteten `hvc1`-Tag. Ist
+kein Stream-Copy möglich, transkodiert `compatible` nach H.264/AAC und
+`balanced` nach HEVC/AAC. Bei `compatible`, `balanced` und `compact` wird ein
+Videoergebnis nur veröffentlicht, wenn es tatsächlich kleiner als die Quelle
+ist.
 
-`--target-format png` kann explizit angegeben werden. Für andere Ziele ist noch
-kein BMP-Konverter registriert; der Run bricht dann vor dem Schreiben ab.
+Eine PDF/A-Kennzeichnung wird beim Scan erkannt. Neu erzeugte Dateien werden
+immer vollständig durch Ghostscript dekodiert und innerhalb der CLI auf
+PDF/A-2b-Identifikation, Output Intent und fehlende Verschlüsselung geprüft.
+Ist veraPDF installiert, läuft zusätzlich dessen formale Prüfung. Mit
+`--strict-pdfa` wird diese formale Prüfung verpflichtend.
 
-## Noch nicht implementiert
+## Voraussetzungen
 
-WAV→FLAC sowie die mit `review` eingestuften Dokument-, Archiv- und
-Video-Konverter sind noch nicht implementiert. Solche Dateien erscheinen im
-Plan, werden von `modernize run` aber übersprungen. Verlustbehaftete oder
-strukturverändernde Konvertierungen bleiben deaktiviert.
+BMP → PNG benötigt kein externes Programm. Für Medienkonvertierung müssen
+`ffmpeg` und `ffprobe` im `PATH` liegen. GoArchive prüft zusätzlich den jeweils
+benötigten Encoder:
+
+- FLAC und AAC für Audio,
+- FFV1 + FLAC für `archive`,
+- `libx264` + AAC für `compatible`,
+- `libx265` + AAC für `balanced`,
+- `libsvtav1` + `libopus` für `compact`,
+- PNG für zusätzliche Legacy-Bildformate.
+
+Für `compact`-Bilder dekodiert FFmpeg die Quelle und wendet dabei unter anderem
+Bildorientierung an. Die WebP-Kodierung selbst kommt aus der eingebetteten,
+[CGo-freien Go-Bibliothek `gen2brain/webp`](https://github.com/gen2brain/webp);
+eine separate WebP-Installation ist nicht nötig.
+
+PDF/A benötigt `gs` (Ghostscript) und ein sRGB-ICC-Profil. GoArchive führt die
+Erzeugung und Baseline-Validierung selbst im CLI-Workflow aus; ein separater
+veraPDF-Aufruf durch den Benutzer ist nicht nötig. GoArchive sucht übliche
+Ghostscript-Installationen und deren Profile automatisch; ein Profil kann
+explizit angegeben werden:
+
+```bash
+goarchive modernize scan ./documents \
+  --pdfa-icc-profile /path/to/srgb.icc
+```
+
+### veraPDF: optionale vollständige Prüfung
+
+Die Standardprüfung und die strenge Prüfung unterscheiden sich bewusst:
+
+| Modus | veraPDF fehlt | Prüfung |
+| --- | --- | --- |
+| Standard | Konvertierung bleibt ausführbar | Ghostscript-Dekodierung plus integrierte PDF/A-2b-Baseline |
+| veraPDF installiert | wird automatisch verwendet | Baseline plus veraPDF-Profil `2b` |
+| `--strict-pdfa` | Scan meldet `READY=no`, Run bricht vor dem Schreiben ab | veraPDF-Profil `2b` ist verpflichtend |
+
+Auf macOS können beide Programme über Homebrew installiert werden:
+
+```bash
+brew install ghostscript
+brew install verapdf
+gs --version
+verapdf --version
+```
+
+Für Windows, Linux oder eine manuelle Installation beschreibt die
+[offizielle veraPDF-Anleitung](https://docs.verapdf.org/install/) den stabilen
+Installer. `verapdf` beziehungsweise unter Windows `verapdf.bat` muss über den
+`PATH` erreichbar sein. Die [veraPDF-CLI-Dokumentation](https://docs.verapdf.org/cli/terminal/)
+zeigt die plattformspezifischen Aufrufe.
+
+Eine vollständige Normprüfung kann anschließend erzwungen werden:
+
+```bash
+goarchive modernize run ./document.pdf --mode suffix --strict-pdfa
+```
+
+### Warum Ghostscript noch benötigt wird
+
+GoArchive benötigt Ghostscript weiterhin als eigentliche Konvertierungs- und
+Rendering-Engine für beliebige vorhandene PDFs. Eine Kennung und ein
+ICC-Profil in ein PDF zu schreiben reicht nicht: Schriften, Farbräume,
+Transparenz, JavaScript, Formulare und externe Inhalte müssen regelkonform
+umgebaut oder abgelehnt werden.
+
+Eine passende reife Open-Source-Go-Bibliothek für die hier verwendete
+PDF/A-2b-Migration ist derzeit nicht vorhanden. `pdfcpu` führt PDF/A-Unterstützung
+noch als [offenen Funktionsbereich](https://github.com/pdfcpu/pdfcpu/issues/832).
+UniPDF besitzt einen Pure-Go-PDF/A-Pfad, ist jedoch
+[lizenzpflichtig](https://github.com/unidoc/unipdf) und dokumentiert seinen
+Applier für PDF/A-1b statt des hier gewählten PDF/A-2b. Ghostscript in das
+GoArchive-Binary einzubetten würde außerdem plattformspezifische große Pakete
+und eine bewusste AGPL- oder kommerzielle Lizenzentscheidung erfordern; darauf
+weist auch die [Ghostscript-FAQ](https://ghostscript.com/faq/index.html) hin.
+
+Deshalb wird Ghostscript nicht still in das Binary eingebettet. Ein späteres
+Release-Paket kann es als klar lizenziertes, plattformspezifisches Bundle
+mitliefern; die aktuelle saubere Grenze bleibt ein austauschbarer
+PDF-Konverteradapter.
+
+Fehlt etwas, bleibt die Empfehlung sichtbar und erhält `READY=no` mit einer
+konkreten Liste. `run` bricht vor dem Schreiben ab, wenn ein benötigtes Backend
+für einen ausführbaren Kandidaten fehlt. Rein beratende Regeln werden im
+Verzeichnismodus unverändert kopiert und in den beiden anderen Modi
+übersprungen.
+
+## Regeln überschreiben und Formate ausschließen
+
+Regeln werden als wiederholbare `source=target`-Flags angegeben. Quelle ist das
+erkannte Format, nicht blind die Dateiendung.
+
+```bash
+goarchive modernize scan ./bestand \
+  --rule wav=m4a \
+  --rule avi=webm \
+  --exclude-format pdf
+```
+
+Unterstützte Zielnamen und Aliase sind:
+
+- `png`, `webp`, `flac`,
+- `m4a` oder `aac` für `m4a-aac`,
+- `mp4`, `h264` oder `avc` für `mp4-h264` bei Video,
+- `h265` oder `hevc` für `mp4-hevc`,
+- `mkv` oder `ffv1` für `mkv-ffv1`,
+- `webm` oder `av1` für `webm-av1`,
+- `pdf`, `pdf-a` oder `pdfa` für `pdfa-2b`.
+
+Ein unbekanntes oder für den Quellmedientyp nicht registriertes Ziel ist ein
+Fehler. Die Regelauflösung ist vom CLI-Code getrennt, sodass dieselben
+Regelwerte später direkt aus der YAML-Konfiguration gebunden werden können.
+
+## Ausgabemodi
+
+### Vollständiger Zielbaum
+
+```bash
+goarchive modernize run ./altbestand \
+  --mode directory \
+  --target ./modernisiert
+```
+
+`directory` ist der Standard. Das Ziel muss leer sein und darf keine Quelle
+überlappen. Der komplette reguläre Dateibaum wird gespiegelt: Kandidaten werden
+modernisiert, alle übrigen Dateien bytegenau kopiert. Mehrere Quellen erhalten
+jeweils ihren Basisnamen als oberste Ebene. Wenn beispielsweise `bild.bmp` nach
+`bild.png` abgebildet würde, aber bereits eine unveränderte `bild.png` existiert,
+bricht der Lauf wegen der Namenskollision vor dem Staging ab.
+
+### Kopie neben dem Original
+
+```bash
+goarchive modernize run ./altbestand \
+  --mode suffix \
+  --suffix _archive
+```
+
+Es entstehen standardmäßig beispielsweise `scan_archive.png`,
+`audio_archive.m4a`, `video_archive.mp4` und `document_archive.pdf`. Nur ausführbare Kandidaten
+erhalten eine neue Datei; Originale und übrige Dateien bleiben unverändert.
+
+### Original ersetzen
+
+```bash
+goarchive modernize run ./altbestand \
+  --mode replace \
+  --yes
+```
+
+`in-place` und `inplace` sind Aliase für `replace`. Das Zielformat bestimmt die
+neue Endung. `video.avi` wird beispielsweise zu
+`video.mp4` im Standardprofil; das AVI wird erst nach erfolgreicher Konvertierung und Validierung
+entfernt. Bei PDF → PDF/A bleibt der Pfad gleich. Dieser Modus ist ohne `--yes`
+nicht ausführbar.
+
+## Transaktion und Validierung
+
+Ein Run besteht aus Analyse, Staging, erneuter Quellprüfung und Commit:
+
+1. alle Zielpfade, Kollisionen, vorhandenen Dateien und Abhängigkeiten prüfen,
+2. SHA-256 und Größe jeder Quelle erfassen,
+3. sämtliche Konvertierungen und Kopien als temporäre Dateien neben ihrem Ziel
+   erzeugen,
+4. Ausgaben formatabhängig validieren,
+5. alle Quellen unmittelbar vor dem Commit erneut hashen,
+6. erst danach alle Ergebnisse ohne Überschreiben veröffentlichen,
+7. `modernization.json` zuletzt veröffentlichen.
+
+BMP/PNG wird dekodiert und Pixel für Pixel verglichen. Medienausgaben werden
+mit `ffprobe` auf die erwarteten Codecs geprüft und anschließend vollständig
+mit FFmpeg dekodiert. Größenorientierte Video-Transkodierungen werden nur
+veröffentlicht, wenn sie wirklich kleiner als die Quelle sind. PDF/A wird durch
+Ghostscript dekodiert und mit den integrierten Baseline-Prüfungen kontrolliert;
+veraPDF läuft automatisch mit Profil `2b`, wenn es verfügbar ist, und ist mit
+`--strict-pdfa` zwingend. Ghostscript läuft mit einer
+Kompatibilitätspolitik, die bei nicht abbildbaren PDF/A-Eigenschaften abbricht,
+anstatt sie still zu übernehmen oder zu entfernen.
+
+Im Modus `replace` werden beim Commit die Originale zunächst innerhalb ihres
+Verzeichnisses auf temporäre Backupnamen verschoben. Schlägt irgendeine
+Veröffentlichung oder der Provenance-Bericht fehl, werden bereits ersetzte
+Dateien zurückgerollt. Erst nach erfolgreichem Gesamtcommit werden die Backups
+gelöscht.
+
+## Provenance
+
+Der JSON-Bericht enthält:
+
+- Schema-, Tool-, Profil- und Modusversion,
+- Quellen und Statistiken,
+- Operation `convert` oder `copy`,
+- absolute Quell- und Zielpfade,
+- Quell- und Zielformat,
+- SHA-256 und Größe beider Dateien,
+- Konverter, Parameter und ausgeführte Validierungsschritte.
+
+Im Verzeichnismodus liegt er standardmäßig als `modernization.json` im Ziel.
+Bei `suffix` und `replace` wird ein Zeitstempelbericht neben der ersten Quelle
+angelegt. `--report <pfad>` setzt den Ort explizit.
+
+## Wichtige Grenzen
+
+- Eine Transkodierung beweist technische Lesbarkeit, nicht semantische oder
+  ästhetische Gleichheit. Stichproben bleiben bei lossy Profilen erforderlich.
+- PDF/A-Erzeugung schreibt ein neues PDF. Digitale Signaturen, interaktive
+  Funktionen, Kommentare oder andere nicht sichtbare Strukturen können dabei
+  unbrauchbar werden oder die Konvertierung zum Abbruch bringen.
+- Die integrierte PDF/A-Baseline-Prüfung ist keine vollständige
+  ISO-Konformitätszertifizierung. Dafür `--strict-pdfa` zusammen mit veraPDF
+  verwenden.
+- Der Verzeichnismodus spiegelt reguläre Dateien. Nicht verfolgte Symlinks,
+  Spezialdateien und leere Verzeichnisse werden nicht veröffentlicht.
+- Dateimodus und Änderungszeit werden übernommen; plattformspezifische ACLs und
+  Extended Attributes sind nicht Bestandteil der Migration.

@@ -219,40 +219,61 @@ type InventoryService interface {
 }
 
 type ModernizeRequest struct {
-	Paths          []string
-	TargetDir      string
-	TargetFormat   string
-	ToolVersion    string
-	DryRun         bool
-	KeepOriginals  bool
-	FollowSymlinks bool
-	Progress       progress.Reporter
+	Paths            []string
+	Profile          string
+	Mode             string
+	TargetDir        string
+	Suffix           string
+	ReportPath       string
+	Rules            []string
+	ExcludeFormats   []string
+	PDFICCProfile    string
+	StrictPDFA       bool
+	CompressionLevel int
+	ToolVersion      string
+	Confirmed        bool
+	FollowSymlinks   bool
+	Progress         progress.Reporter
 }
 
 type ModernizeResult struct {
 	Converted      int64
+	Copied         int64
 	Skipped        int64
 	InputBytes     int64
 	OutputBytes    int64
+	BytesDelta     int64
 	ProvenancePath string
 }
 
 type ModernizePlan struct {
+	ScannedFiles    int64
+	ScannedBytes    int64
 	Candidates      int64
-	Skipped         int64
-	InputBytes      int64
+	CandidateBytes  int64
+	Ready           int64
+	Unavailable     int64
+	Current         int64
+	Unknown         int64
+	Excluded        int64
 	Recommendations []ModernizeRecommendation
 }
 
 type ModernizeRecommendation struct {
-	SourceFormat string
-	MediaType    string
-	TargetFormat string
-	Profile      string
-	Safety       string
-	Rationale    string
-	Files        int64
-	Bytes        int64
+	Category      string
+	SourceFormat  string
+	MediaType     string
+	SourceCodecs  []string
+	TargetFormat  string
+	TargetProfile string
+	Profile       string
+	Safety        string
+	Rationale     string
+	Converter     string
+	Available     bool
+	Missing       []string
+	Files         int64
+	Bytes         int64
 }
 
 type ModernizationService interface {

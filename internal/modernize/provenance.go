@@ -4,13 +4,15 @@ import "time"
 
 const (
 	provenanceFileName      = "modernization.json"
-	provenanceSchemaVersion = 1
+	provenanceSchemaVersion = 2
 )
 
 type provenanceManifest struct {
 	SchemaVersion int               `json:"schema_version"`
 	CreatedAt     time.Time         `json:"created_at"`
 	Tool          provenanceTool    `json:"tool"`
+	Profile       string            `json:"profile"`
+	Mode          string            `json:"mode"`
 	KeepOriginals bool              `json:"keep_originals"`
 	Sources       []string          `json:"sources"`
 	Entries       []provenanceEntry `json:"entries"`
@@ -23,6 +25,7 @@ type provenanceTool struct {
 }
 
 type provenanceEntry struct {
+	Operation    string              `json:"operation"`
 	SourcePath   string              `json:"source_path"`
 	TargetPath   string              `json:"target_path"`
 	SourceFormat string              `json:"source_format"`
@@ -46,6 +49,7 @@ type provenanceFile struct {
 
 type provenanceStats struct {
 	Converted   int64 `json:"converted"`
+	Copied      int64 `json:"copied"`
 	Skipped     int64 `json:"skipped"`
 	InputBytes  int64 `json:"input_bytes"`
 	OutputBytes int64 `json:"output_bytes"`

@@ -145,7 +145,7 @@ untersucht werden:
 ./bin/goarchive inventory create ./photos --type png --min-size 10MiB --duplicates \
   --output ./large-duplicate-pngs.csv
 ./bin/goarchive inventory compare ./old.csv ./new.csv --output ./inventory-changes.csv
-./bin/goarchive modernize plan ./photos
+./bin/goarchive modernize scan ./photos
 ```
 
 `--checksums` liest den vollständigen Dateiinhalt und kann bei großen
@@ -173,19 +173,29 @@ Vergleichs-CSV. Hinzugefügte, entfernte, inhaltlich geänderte und anhand der
 SHA-256 verschobene Dateien sowie Änderungen an Duplikatgruppen werden über die
 Spalte `change` unterschieden.
 
-Der erste ausführbare Modernisierungsworkflow konvertiert erkannte BMP-Dateien
-verlustfrei in ein separates Ziel:
+Der Standardlauf erstellt mit dem Profil `compatible` einen vollständigen
+Zielbaum. BMP wird verlustfrei nach PNG, unkomprimiertes Audio nach M4A/AAC und
+erkannte Legacy-Videos nach MP4 modernisiert. Bereits passende H.264- und
+Audiospuren werden nur umverpackt; sonst wird nach H.264/AAC transkodiert.
+Übrige reguläre Dateien werden bytegenau kopiert:
 
 ```bash
 ./bin/goarchive modernize run ./photos --target ./modernized
 ```
 
-GoArchive behält die Originale, überschreibt keine vorhandenen Ziele und legt
-Prüfsummen, Konverterparameter und Validierungsergebnis in
-`modernization.json` ab. Andere geplante Quellformate werden bei einem Run noch
-übersprungen. Nach der Kandidaten-Inventur ist deren Eingabegröße bekannt;
-GoArchive wechselt dann auf eine bytebasierte Konvertierungs-Progressbar und
-zeigt die aktuell bearbeitete Quelldatei.
+GoArchive behält dabei die Originale, verlangt ein leeres Ziel und legt
+Prüfsummen, Konverterparameter und Validierungsergebnisse in
+`modernization.json` ab. `--profile archive` erzeugt bewusst große,
+dekodierverlustfreie FFV1/FLAC-Master. `--profile balanced` verwendet
+HEVC/AAC für bessere Kompression, `--profile compact` AV1/Opus.
+Bei `compact` steuert `--compression-level 1..9` zusätzlich die Stärke für
+AV1-Videos und die WebP-Konvertierung statischer Bilder; Standard ist `5`.
+Mit `--mode suffix` entstehen Kopien wie `video_archive.mp4`;
+`--mode replace --yes` ersetzt Quellen erst nach vollständigem Staging und
+Validierung. PDF/A
+benötigt Ghostscript und ein sRGB-ICC-Profil. Die CLI validiert eine Baseline
+selbst; `--strict-pdfa` verlangt zusätzlich veraPDF. Details stehen in der
+[Modernisierungsdokumentation](modernization.md).
 
 ## 5. Archiv erstellen
 
@@ -292,10 +302,10 @@ SHA-256-Prüfung jeder tatsächlich geschriebenen Datei bleibt aktiv.
 : Das Ziel von `repository init` enthält bereits Daten. Verwende ein leeres
   Verzeichnis oder konfiguriere einen anderen Pfad.
 
-`not implemented`
-: Das gewählte Feature ist erst vorbereitet. Weitere
-  Modernisierungskonverter sind noch nicht implementiert; S3, BMP→PNG und
-  `modernize plan` sind verfügbar.
+`... cannot run: missing ...`
+: Der Scan hat eine gültige Empfehlung gefunden, aber FFmpeg/ffprobe,
+  Ghostscript, bei `--strict-pdfa` veraPDF, ein ICC-Profil oder ein benötigter Encoder fehlt. Mit
+  `modernize scan` wird die konkrete Abhängigkeit angezeigt.
 
 `file already exists`
 : Der Restore würde einen vorhandenen Pfad ersetzen. Prüfe das Ziel und nutze

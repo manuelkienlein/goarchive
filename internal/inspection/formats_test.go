@@ -7,6 +7,12 @@ import (
 )
 
 func TestDetectFormatSupportsBroadMagicAndStructuredTextTypes(t *testing.T) {
+	pcx := make([]byte, 128)
+	pcx[0], pcx[1], pcx[2], pcx[3] = 0x0a, 5, 1, 8
+	pcx[8], pcx[10], pcx[65], pcx[66] = 1, 1, 1, 2
+	tga := append(make([]byte, 32), []byte("TRUEVISION-XFILE.\x00")...)
+	sgi := []byte{0x01, 0xda, 0x01, 0x01, 0x00, 0x03, 0x00, 0x01}
+	sunRaster := []byte{0x59, 0xa6, 0x6a, 0x95, 0, 0, 0, 1}
 	tests := []struct {
 		name      string
 		contents  []byte
@@ -30,6 +36,10 @@ func TestDetectFormatSupportsBroadMagicAndStructuredTextTypes(t *testing.T) {
 		{name: "gltf-binary", contents: []byte("glTF\x02\x00\x00\x00payload"), format: "glb", mediaType: "model/gltf-binary"},
 		{name: "pcap", contents: []byte{0xa1, 0xb2, 0xc3, 0xd4, 0x00}, format: "pcap", mediaType: "application/vnd.tcpdump.pcap"},
 		{name: "photoshop", contents: []byte("8BPS\x00\x01payload"), format: "psd", mediaType: "image/vnd.adobe.photoshop"},
+		{name: "pcx", contents: pcx, format: "pcx", mediaType: "image/x-pcx"},
+		{name: "tga-2", contents: tga, format: "tga", mediaType: "image/x-tga"},
+		{name: "sgi", contents: sgi, format: "sgi", mediaType: "image/x-sgi"},
+		{name: "sun-raster", contents: sunRaster, format: "ras", mediaType: "image/x-sun-raster"},
 		{name: "unknown-single-byte", contents: []byte{0x00}, format: "unknown", mediaType: unknownMediaType},
 	}
 

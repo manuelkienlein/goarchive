@@ -1,59 +1,145 @@
 package modernize
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"image"
 	"image/png"
 	"io"
 	"os"
+	"os/exec"
+	"strings"
 
 	"golang.org/x/image/bmp"
 )
 
+type converterAvailability struct {
+	Available bool
+	Missing   []string
+}
+
 type converter interface {
 	Name() string
 	Version() string
+	TargetFormat() string
 	Parameters() map[string]string
-	Convert(context.Context, string, io.Writer) error
+	ValidationSteps() []string
+	Availability(context.Context) converterAvailability
+	Convert(context.Context, string, string) error
 	Validate(context.Context, string, string) error
 }
 
 type converterKey struct {
 	sourceMediaType string
-	targetFormat    string
+	targetProfile   string
 }
 
 type converterRegistry map[converterKey]converter
 
-func defaultConverters() converterRegistry {
-	return converterRegistry{
-		{sourceMediaType: "image/bmp", targetFormat: "png"}: bmpPNGConverter{},
+type commandRunner interface {
+	LookPath(string) (string, error)
+	Run(context.Context, string, ...string) ([]byte, error)
+}
+
+type osCommandRunner struct{}
+
+func (osCommandRunner) LookPath(name string) (string, error) {
+	return exec.LookPath(name)
+}
+
+func (osCommandRunner) Run(ctx context.Context, name string, arguments ...string) ([]byte, error) {
+	command := exec.CommandContext(ctx, name, arguments...)
+	var stdout, stderr bytes.Buffer
+	command.Stdout = &stdout
+	command.Stderr = &stderr
+	if err := command.Run(); err != nil {
+		message := strings.TrimSpace(stderr.String())
+		if message == "" {
+			message = strings.TrimSpace(stdout.String())
+		}
+		if message == "" {
+			return stdout.Bytes(), fmt.Errorf("%s: %w", name, err)
+		}
+		return stdout.Bytes(), fmt.Errorf("%s: %s: %w", name, message, err)
 	}
+	return stdout.Bytes(), nil
+}
+
+func defaultConverters(runner commandRunner, pdfICCProfile string, strictPDFA bool, compression compactCompression) converterRegistry {
+	registry := converterRegistry{}
+	register := func(mediaTypes []string, profile string, selected converter) {
+		for _, mediaType := range mediaTypes {
+			registry[converterKey{sourceMediaType: mediaType, targetProfile: profile}] = selected
+		}
+	}
+
+	register([]string{"image/bmp", "image/x-ms-bmp"}, "png", bmpPNGConverter{})
+	register([]string{
+		"image/x-tga", "image/x-targa", "image/x-pcx", "image/x-sgi", "image/x-sun-raster",
+		"image/x-xpixmap", "image/x-portable-bitmap", "image/x-portable-graymap", "image/x-portable-pixmap",
+	}, "png", newFFmpegConverter(runner, ffmpegImagePNG))
+	register([]string{
+		"image/bmp", "image/x-ms-bmp", "image/jpeg", "image/png", "image/tiff",
+		"image/x-tga", "image/x-targa", "image/x-pcx", "image/x-sgi", "image/x-sun-raster",
+		"image/x-xpixmap", "image/x-portable-bitmap", "image/x-portable-graymap", "image/x-portable-pixmap",
+	}, "webp-lossy", newWebPConverter(runner, compression))
+	audioTypes := []string{"audio/wav", "audio/x-wav", "audio/aiff", "audio/x-aiff", "audio/basic", "audio/x-ms-wma"}
+	register(audioTypes, "flac", newFFmpegConverter(runner, ffmpegFLAC))
+	register(audioTypes, "m4a-aac", newFFmpegConverter(runner, ffmpegM4AAAC))
+
+	videoTypes := []string{
+		"video/x-msvideo", "video/quicktime", "video/x-ms-wmv", "video/x-ms-asf",
+		"video/x-flv", "video/mpeg", "video/mp4", "video/x-m4v", "video/webm", "video/matroska", "video/x-matroska",
+		"video/3gpp", "video/3gpp2", "video/mj2", "application/vnd.rn-realmedia", "application/vnd.rn-realmedia-vbr",
+	}
+	register(videoTypes, "mkv-ffv1", newFFmpegConverter(runner, ffmpegMKVFFV1))
+	register(videoTypes, "mp4-copy-h264", newFFmpegConverter(runner, ffmpegMP4CopyH264))
+	register(videoTypes, "mp4-copy-hevc", newFFmpegConverter(runner, ffmpegMP4CopyHEVC))
+	register(videoTypes, "mp4-h264", newFFmpegConverter(runner, ffmpegMP4H264))
+	register(videoTypes, "mp4-hevc", newFFmpegConverter(runner, ffmpegMP4HEVC))
+	register(videoTypes, "webm-av1", newFFmpegConverterWithCompression(runner, ffmpegWebMAV1, compression))
+	register([]string{"application/pdf", "application/postscript"}, "pdfa-2b", newPDFAConverter(runner, pdfICCProfile, strictPDFA))
+	return registry
 }
 
 type bmpPNGConverter struct{}
 
-func (bmpPNGConverter) Name() string    { return "goarchive-bmp-png" }
-func (bmpPNGConverter) Version() string { return "1" }
+func (bmpPNGConverter) Name() string         { return "goarchive-bmp-png" }
+func (bmpPNGConverter) Version() string      { return "2" }
+func (bmpPNGConverter) TargetFormat() string { return "png" }
 func (bmpPNGConverter) Parameters() map[string]string {
-	return map[string]string{"png_compression": "default"}
+	return map[string]string{"compression": "best", "lossy": "false"}
+}
+func (bmpPNGConverter) ValidationSteps() []string {
+	return []string{"decode-source", "decode-output", "dimensions", "rgba-pixels"}
+}
+func (bmpPNGConverter) Availability(context.Context) converterAvailability {
+	return converterAvailability{Available: true}
 }
 
-func (bmpPNGConverter) Convert(ctx context.Context, source string, destination io.Writer) error {
+func (bmpPNGConverter) Convert(ctx context.Context, source, destination string) error {
 	input, err := os.Open(source)
 	if err != nil {
 		return fmt.Errorf("open BMP: %w", err)
 	}
 	defer input.Close()
-
 	decoded, err := bmp.Decode(contextReader{ctx: ctx, reader: input})
 	if err != nil {
 		return fmt.Errorf("decode BMP: %w", err)
 	}
-	encoder := png.Encoder{CompressionLevel: png.DefaultCompression}
-	if err := encoder.Encode(contextWriter{ctx: ctx, writer: destination}, decoded); err != nil {
-		return fmt.Errorf("encode PNG: %w", err)
+	output, err := os.OpenFile(destination, os.O_WRONLY|os.O_TRUNC, 0)
+	if err != nil {
+		return fmt.Errorf("open PNG output: %w", err)
+	}
+	encoder := png.Encoder{CompressionLevel: png.BestCompression}
+	encodeErr := encoder.Encode(contextWriter{ctx: ctx, writer: output}, decoded)
+	closeErr := output.Close()
+	if encodeErr != nil {
+		return fmt.Errorf("encode PNG: %w", encodeErr)
+	}
+	if closeErr != nil {
+		return fmt.Errorf("close PNG output: %w", closeErr)
 	}
 	return nil
 }
@@ -70,10 +156,7 @@ func (bmpPNGConverter) Validate(ctx context.Context, source, destination string)
 	if original.Bounds() != converted.Bounds() {
 		return fmt.Errorf("pixel validation: bounds changed from %v to %v", original.Bounds(), converted.Bounds())
 	}
-	if err := comparePixels(ctx, original, converted); err != nil {
-		return err
-	}
-	return nil
+	return comparePixels(ctx, original, converted)
 }
 
 func decodeBMP(ctx context.Context, filePath string) (image.Image, error) {

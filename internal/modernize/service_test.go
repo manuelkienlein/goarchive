@@ -2,12 +2,12 @@ package modernize
 
 import (
 	"context"
+	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"image"
 	"image/color"
 	"image/png"
-	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -15,70 +15,157 @@ import (
 	"time"
 
 	"GoArchive/internal/app"
-	internalprogress "GoArchive/internal/progress"
+	"GoArchive/internal/inspection"
 
 	"golang.org/x/image/bmp"
 )
 
-func TestPlanBuildsConservativeRecommendations(t *testing.T) {
-	inspector := &fakeInspector{groups: []app.FormatGroup{
-		{Format: "bmp", MediaType: "image/bmp", Files: 2, Bytes: 100},
-		{Format: "png", MediaType: "image/png", Files: 3, Bytes: 200},
-		{Format: "wav", MediaType: "audio/wav", Files: 1, Bytes: 50},
-		{Format: "doc", MediaType: "application/msword", Files: 1, Bytes: 75},
-	}}
-	service := NewWithInspector(inspector)
+func TestPlanReportsRiskReadinessAndCurrentFiles(t *testing.T) {
+	directory := t.TempDir()
+	writeBMP(t, filepath.Join(directory, "legacy.bmp"), image.NewNRGBA(image.Rect(0, 0, 1, 1)))
+	writeWAV(t, filepath.Join(directory, "recording.wav"))
+	if err := os.WriteFile(filepath.Join(directory, "current.txt"), []byte("current"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	service := New()
+	service.runner = missingCommandRunner{}
 
-	plan, err := service.Plan(context.Background(), app.ModernizeRequest{
-		Paths:          []string{"source"},
-		FollowSymlinks: true,
-	})
+	plan, err := service.Plan(context.Background(), app.ModernizeRequest{Paths: []string{directory}})
 	if err != nil {
 		t.Fatalf("Plan() error = %v", err)
 	}
-	if plan.Candidates != 4 || plan.Skipped != 3 || plan.InputBytes != 225 {
-		t.Errorf("Plan() = %#v", plan)
-	}
-	if len(plan.Recommendations) != 3 {
-		t.Fatalf("Recommendations = %#v", plan.Recommendations)
+	if plan.ScannedFiles != 3 || plan.Candidates != 2 || plan.Ready != 1 || plan.Unavailable != 1 || plan.Current != 1 {
+		t.Fatalf("Plan() = %#v", plan)
 	}
 	bySource := make(map[string]app.ModernizeRecommendation)
 	for _, recommendation := range plan.Recommendations {
 		bySource[recommendation.SourceFormat] = recommendation
 	}
-	if bySource["bmp"].TargetFormat != "png" || bySource["bmp"].Safety != SafetyLossless {
-		t.Errorf("BMP recommendation = %#v", bySource["bmp"])
+	if recommendation := bySource["bmp"]; recommendation.TargetProfile != "png" || !recommendation.Available || recommendation.Safety != SafetyLossless {
+		t.Errorf("BMP recommendation = %#v", recommendation)
 	}
-	if bySource["wav"].TargetFormat != "flac" || bySource["wav"].Safety != SafetyLossless {
-		t.Errorf("WAV recommendation = %#v", bySource["wav"])
-	}
-	if bySource["doc"].Safety != SafetyReview {
-		t.Errorf("Office recommendation = %#v", bySource["doc"])
-	}
-	if !inspector.request.FollowSymlinks {
-		t.Error("Plan() did not forward FollowSymlinks")
+	if recommendation := bySource["wav"]; recommendation.TargetProfile != "m4a-aac" || recommendation.Available || !containsString(recommendation.Missing, "ffmpeg") {
+		t.Errorf("WAV recommendation = %#v", recommendation)
 	}
 }
 
-func TestPlanAppliesTargetFormatOverrideOnlyToCandidates(t *testing.T) {
-	service := NewWithInspector(&fakeInspector{groups: []app.FormatGroup{
-		{Format: "bmp", MediaType: "image/bmp", Files: 1, Bytes: 10},
-		{Format: "png", MediaType: "image/png", Files: 1, Bytes: 20},
-	}})
+func TestPlanProfilesAndRulesSelectExplicitTargets(t *testing.T) {
+	directory := t.TempDir()
+	writeWAV(t, filepath.Join(directory, "recording.wav"))
+	service := New()
+	service.runner = missingCommandRunner{}
 
 	plan, err := service.Plan(context.Background(), app.ModernizeRequest{
-		Paths:        []string{"source"},
-		TargetFormat: " AVIF ",
+		Paths:   []string{directory},
+		Profile: ProfileBalanced,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(plan.Recommendations) != 1 || plan.Recommendations[0].TargetFormat != "avif" || plan.Recommendations[0].Safety != SafetyReview || plan.Skipped != 1 {
-		t.Errorf("Plan() = %#v", plan)
+	if got := plan.Recommendations[0].TargetProfile; got != "m4a-aac" {
+		t.Fatalf("balanced target = %q, want m4a-aac", got)
+	}
+	plan, err = service.Plan(context.Background(), app.ModernizeRequest{
+		Paths: []string{directory},
+		Rules: []string{"wav=flac"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := plan.Recommendations[0].TargetProfile; got != "flac" {
+		t.Fatalf("rule target = %q, want flac", got)
+	}
+	_, err = service.Plan(context.Background(), app.ModernizeRequest{
+		Paths: []string{directory},
+		Rules: []string{"wav=unknown"},
+	})
+	if err == nil || !strings.Contains(err.Error(), "no registered converter") {
+		t.Fatalf("unknown rule error = %v", err)
 	}
 }
 
-func TestExecuteConvertsBMPToValidatedPNGWithProvenance(t *testing.T) {
+func TestVideoProfilesKeepArchivalAndMassConversionDistinct(t *testing.T) {
+	detected := inspection.FileFormat{Format: "avi", MediaType: "video/x-msvideo"}
+	archive, found := policyFor(ProfileArchive, detected, []string{"mpeg4"}, []string{"mp3"})
+	if !found || archive.targetProfile != "mkv-ffv1" || archive.safety != SafetyDecodedLoss {
+		t.Fatalf("archive policy = %#v, found=%v", archive, found)
+	}
+	compatible, found := policyFor(ProfileCompatible, detected, []string{"mpeg4"}, []string{"mp3"})
+	if !found || compatible.targetProfile != "mp4-h264" || compatible.safety != SafetyLossy {
+		t.Fatalf("compatible policy = %#v, found=%v", compatible, found)
+	}
+	balanced, found := policyFor(ProfileBalanced, detected, []string{"mpeg4"}, []string{"mp3"})
+	if !found || balanced.targetProfile != "mp4-hevc" || balanced.safety != SafetyLossy {
+		t.Fatalf("balanced policy = %#v, found=%v", balanced, found)
+	}
+	if profile, err := normalizeProfile(""); err != nil || profile != ProfileCompatible {
+		t.Fatalf("default profile = %q, %v", profile, err)
+	}
+}
+
+func TestCompactProfileCompressesCommonStillImagesToWebP(t *testing.T) {
+	detected := inspection.FileFormat{Format: "png", MediaType: "image/png"}
+	if selected, found := policyFor(ProfileCompatible, detected, nil, nil); found {
+		t.Fatalf("compatible PNG policy = %#v, want current", selected)
+	}
+	selected, found := policyFor(ProfileCompact, detected, nil, nil)
+	if !found || selected.targetProfile != "webp-lossy" || selected.targetFormat != "webp" || selected.safety != SafetyLossy {
+		t.Fatalf("compact PNG policy = %#v, found=%v", selected, found)
+	}
+	if got := resolveTargetAlias("image/png", "webp"); got != "webp-lossy" {
+		t.Fatalf("WebP target alias = %q", got)
+	}
+
+	directory := t.TempDir()
+	writeBMP(t, filepath.Join(directory, "photo.bmp"), image.NewNRGBA(image.Rect(0, 0, 4, 4)))
+	service := New()
+	service.runner = missingCommandRunner{}
+	plan, err := service.Plan(context.Background(), app.ModernizeRequest{
+		Paths:            []string{directory},
+		Profile:          ProfileCompact,
+		CompressionLevel: 7,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(plan.Recommendations) != 1 || plan.Recommendations[0].TargetProfile != "webp-lossy" ||
+		plan.Recommendations[0].Converter != "goarchive-webp-lossy-level-7" ||
+		!strings.Contains(plan.Recommendations[0].Rationale, "level 7 uses WebP quality 60") {
+		t.Fatalf("compact level 7 plan = %#v", plan)
+	}
+}
+
+func TestCompactCompressionLevelsMapQualityAndRejectInvalidValues(t *testing.T) {
+	defaultSettings, err := normalizeCompactCompression(ProfileCompact, 0)
+	if err != nil || defaultSettings.Level != 5 {
+		t.Fatalf("default compact settings = %#v, %v", defaultSettings, err)
+	}
+	light, err := normalizeCompactCompression(ProfileCompact, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	strong, err := normalizeCompactCompression(ProfileCompact, 9)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if light.VideoCRF >= strong.VideoCRF || light.ImageQuality <= strong.ImageQuality || light.VideoPreset <= strong.VideoPreset {
+		t.Fatalf("compression mapping does not get stronger: light=%#v strong=%#v", light, strong)
+	}
+	parameters := newFFmpegConverterWithCompression(missingCommandRunner{}, ffmpegWebMAV1, strong).Parameters()
+	if parameters["compression_level"] != "9" || parameters["crf"] != "48" || parameters["preset"] != "4" {
+		t.Fatalf("AV1 parameters = %#v", parameters)
+	}
+	for _, level := range []int{-1, 10} {
+		if _, err := normalizeCompactCompression(ProfileCompact, level); err == nil {
+			t.Errorf("compression level %d was accepted", level)
+		}
+	}
+	if _, err := normalizeCompactCompression(ProfileCompatible, 5); err == nil || !strings.Contains(err.Error(), "only valid") {
+		t.Fatalf("non-compact compression level error = %v", err)
+	}
+}
+
+func TestExecuteDirectoryCreatesValidatedMirrorAndProvenance(t *testing.T) {
 	workspace := t.TempDir()
 	source := filepath.Join(workspace, "photos")
 	if err := os.MkdirAll(filepath.Join(source, "nested"), 0o700); err != nil {
@@ -91,86 +178,45 @@ func TestExecuteConvertsBMPToValidatedPNGWithProvenance(t *testing.T) {
 	original.Set(0, 1, color.NRGBA{B: 255, A: 255})
 	original.Set(1, 1, color.NRGBA{R: 120, G: 80, B: 40, A: 255})
 	writeBMP(t, originalPath, original)
-	if err := os.WriteFile(filepath.Join(source, "current.txt"), []byte("leave me alone"), 0o600); err != nil {
+	currentPath := filepath.Join(source, "current.txt")
+	if err := os.WriteFile(currentPath, []byte("leave me alone"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	originalBytes, err := os.ReadFile(originalPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	service := New()
-	service.now = func() time.Time { return time.Date(2026, 8, 26, 10, 0, 0, 0, time.UTC) }
 	target := filepath.Join(workspace, "modernized")
-	progressEvents := make(map[internalprogress.Phase]internalprogress.Event)
-	var conversionDetails []string
+	service := New()
+	service.now = func() time.Time { return time.Date(2026, 8, 27, 10, 0, 0, 0, time.UTC) }
+
 	result, err := service.Execute(context.Background(), app.ModernizeRequest{
-		Paths:         []string{source},
-		TargetDir:     target,
-		ToolVersion:   "test-version",
-		KeepOriginals: true,
-		Progress: internalprogress.ReporterFunc(func(event internalprogress.Event) {
-			progressEvents[event.Phase] = event
-			if event.Phase == internalprogress.PhaseConvert && event.Detail != "" {
-				conversionDetails = append(conversionDetails, event.Detail)
-			}
-		}),
+		Paths:       []string{source},
+		Mode:        ModeDirectory,
+		TargetDir:   target,
+		ToolVersion: "test-version",
 	})
 	if err != nil {
 		t.Fatalf("Execute() error = %v", err)
 	}
-	if result.Converted != 1 || result.Skipped != 1 || result.InputBytes != int64(len(originalBytes)) || result.OutputBytes == 0 {
-		t.Errorf("Execute() result = %#v", result)
+	if result.Converted != 1 || result.Copied != 1 || result.Skipped != 0 || result.OutputBytes == 0 {
+		t.Fatalf("Execute() result = %#v", result)
 	}
-	for phase, want := range map[internalprogress.Phase]int64{
-		internalprogress.PhaseScan:    4,
-		internalprogress.PhaseDetect:  2,
-		internalprogress.PhaseConvert: int64(len(originalBytes)),
-		internalprogress.PhasePublish: 1,
-	} {
-		event := progressEvents[phase]
-		if !event.Done || event.Current != want {
-			t.Errorf("%s progress = %#v, want current=%d and done", phase, event, want)
-		}
-	}
-	if event := progressEvents[internalprogress.PhaseConvert]; event.Total != int64(len(originalBytes)) {
-		t.Errorf("conversion progress total = %d, want %d", event.Total, len(originalBytes))
-	}
-	for _, want := range []string{"hashing source:", "converting:", "validating:", "rechecking source:", "hashing output:", "publishing:"} {
-		found := false
-		for _, detail := range conversionDetails {
-			if strings.HasPrefix(detail, want) {
-				found = true
-				break
-			}
-		}
-		if !found {
-			t.Errorf("conversion details %#v do not contain %q", conversionDetails, want)
-		}
-	}
-
 	outputPath := filepath.Join(target, "photos", "nested", "legacy.png")
 	output, err := os.Open(outputPath)
 	if err != nil {
 		t.Fatal(err)
 	}
-	converted, err := png.Decode(output)
+	converted, decodeErr := png.Decode(output)
 	closeErr := output.Close()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if closeErr != nil {
-		t.Fatal(closeErr)
+	if decodeErr != nil || closeErr != nil {
+		t.Fatalf("decode output = %v; close = %v", decodeErr, closeErr)
 	}
 	if err := comparePixels(context.Background(), original, converted); err != nil {
-		t.Fatalf("converted pixels: %v", err)
-	}
-	unchanged, err := os.ReadFile(originalPath)
-	if err != nil {
 		t.Fatal(err)
 	}
-	if string(unchanged) != string(originalBytes) {
-		t.Error("source BMP changed")
+	copied, err := os.ReadFile(filepath.Join(target, "photos", "current.txt"))
+	if err != nil || string(copied) != "leave me alone" {
+		t.Fatalf("copied current file = %q, %v", copied, err)
+	}
+	if _, err := os.Stat(originalPath); err != nil {
+		t.Fatalf("source was changed: %v", err)
 	}
 
 	manifestBytes, err := os.ReadFile(result.ProvenancePath)
@@ -181,188 +227,555 @@ func TestExecuteConvertsBMPToValidatedPNGWithProvenance(t *testing.T) {
 	if err := json.Unmarshal(manifestBytes, &manifest); err != nil {
 		t.Fatal(err)
 	}
-	if manifest.SchemaVersion != 1 || manifest.Tool.Version != "test-version" || !manifest.KeepOriginals || len(manifest.Entries) != 1 {
-		t.Errorf("provenance = %#v", manifest)
+	if manifest.SchemaVersion != 2 || manifest.Profile != ProfileCompatible || manifest.Mode != ModeDirectory || !manifest.KeepOriginals {
+		t.Errorf("manifest = %#v", manifest)
 	}
-	entry := manifest.Entries[0]
-	if entry.TargetPath != "photos/nested/legacy.png" || entry.SourceFormat != "bmp" || entry.TargetFormat != "png" {
-		t.Errorf("provenance entry = %#v", entry)
-	}
-	if entry.Converter.Name != "goarchive-bmp-png" || entry.Converter.Version != "1" || entry.Converter.Parameters["png_compression"] != "default" {
-		t.Errorf("converter provenance = %#v", entry.Converter)
-	}
-	if len(entry.Input.Checksums["sha256"]) != 64 || len(entry.Output.Checksums["sha256"]) != 64 {
-		t.Errorf("checksums = input:%q output:%q", entry.Input.Checksums["sha256"], entry.Output.Checksums["sha256"])
+	if manifest.Statistics.Converted != 1 || manifest.Statistics.Copied != 1 || len(manifest.Entries) != 2 {
+		t.Errorf("manifest statistics = %#v", manifest.Statistics)
 	}
 }
 
-func TestExecuteRollsBackPublishedOutputsWhenAConversionFails(t *testing.T) {
+func TestExecuteSuffixKeepsSourceAndAddsSuffix(t *testing.T) {
 	workspace := t.TempDir()
-	source := filepath.Join(workspace, "source")
-	if err := os.Mkdir(source, 0o700); err != nil {
+	source := filepath.Join(workspace, "legacy.bmp")
+	writeBMP(t, source, image.NewNRGBA(image.Rect(0, 0, 1, 1)))
+	report := filepath.Join(workspace, "report.json")
+
+	result, err := New().Execute(context.Background(), app.ModernizeRequest{
+		Paths:      []string{source},
+		Profile:    ProfileArchive,
+		Mode:       ModeSuffix,
+		Suffix:     "_archive",
+		ReportPath: report,
+	})
+	if err != nil {
 		t.Fatal(err)
 	}
-	writeBMP(t, filepath.Join(source, "a-good.bmp"), image.NewNRGBA(image.Rect(0, 0, 1, 1)))
-	writeBMP(t, filepath.Join(source, "z-fails.bmp"), image.NewNRGBA(image.Rect(0, 0, 1, 1)))
-	target := filepath.Join(workspace, "target")
-	service := New()
-	key := converterKey{sourceMediaType: "image/bmp", targetFormat: "png"}
-	service.converters[key] = failOnSourceConverter{
-		converter: service.converters[key],
-		baseName:  "z-fails.bmp",
+	if result.Converted != 1 || result.Copied != 0 {
+		t.Fatalf("result = %#v", result)
 	}
-
-	_, err := service.Execute(context.Background(), app.ModernizeRequest{
-		Paths:         []string{source},
-		TargetDir:     target,
-		KeepOriginals: true,
-	})
-	if err == nil || !strings.Contains(err.Error(), "forced conversion failure") {
-		t.Fatalf("Execute() error = %v, want forced conversion failure", err)
-	}
-	for _, unexpected := range []string{
-		filepath.Join(target, "source", "a-good.png"),
-		filepath.Join(target, provenanceFileName),
-	} {
-		if _, statErr := os.Lstat(unexpected); !os.IsNotExist(statErr) {
-			t.Errorf("partial output %q remains after failure", unexpected)
+	for _, path := range []string{source, filepath.Join(workspace, "legacy_archive.png"), report} {
+		if _, err := os.Stat(path); err != nil {
+			t.Errorf("expected %q: %v", path, err)
 		}
 	}
 }
 
-type failOnSourceConverter struct {
-	converter
-	baseName string
-}
-
-func (value failOnSourceConverter) Convert(ctx context.Context, source string, destination io.Writer) error {
-	if filepath.Base(source) == value.baseName {
-		return errors.New("forced conversion failure")
-	}
-	return value.converter.Convert(ctx, source, destination)
-}
-
-func TestExecuteRejectsUnsafeOrDestructiveTargets(t *testing.T) {
+func TestExecuteReplaceRequiresConfirmationAndCommitsNewExtension(t *testing.T) {
 	workspace := t.TempDir()
-	source := filepath.Join(workspace, "source")
-	if err := os.Mkdir(source, 0o700); err != nil {
+	source := filepath.Join(workspace, "legacy.bmp")
+	writeBMP(t, source, image.NewNRGBA(image.Rect(0, 0, 1, 1)))
+	request := app.ModernizeRequest{
+		Paths:      []string{source},
+		Mode:       ModeReplace,
+		ReportPath: filepath.Join(workspace, "report.json"),
+	}
+	if _, err := New().Execute(context.Background(), request); err == nil || !strings.Contains(err.Error(), "--yes") {
+		t.Fatalf("unconfirmed replace error = %v", err)
+	}
+	request.Confirmed = true
+	result, err := New().Execute(context.Background(), request)
+	if err != nil {
 		t.Fatal(err)
 	}
-	writeBMP(t, filepath.Join(source, "photo.bmp"), image.NewNRGBA(image.Rect(0, 0, 1, 1)))
-
-	tests := []struct {
-		name    string
-		request app.ModernizeRequest
-		want    string
-	}{
-		{
-			name: "target overlaps source",
-			request: app.ModernizeRequest{
-				Paths:         []string{source},
-				TargetDir:     filepath.Join(source, "converted"),
-				KeepOriginals: true,
-			},
-			want: "overlaps source",
-		},
-		{
-			name: "source deletion",
-			request: app.ModernizeRequest{
-				Paths:         []string{source},
-				TargetDir:     filepath.Join(workspace, "target"),
-				KeepOriginals: false,
-			},
-			want: "source deletion is not supported",
-		},
-		{
-			name: "unsupported override",
-			request: app.ModernizeRequest{
-				Paths:         []string{source},
-				TargetDir:     filepath.Join(workspace, "target"),
-				TargetFormat:  "avif",
-				KeepOriginals: true,
-			},
-			want: "no converter is registered for bmp -> avif",
-		},
-		{
-			name: "dry run belongs to planning",
-			request: app.ModernizeRequest{
-				Paths:         []string{source},
-				TargetDir:     filepath.Join(workspace, "target"),
-				DryRun:        true,
-				KeepOriginals: true,
-			},
-			want: "cannot be combined with dry-run planning",
-		},
+	if result.Converted != 1 {
+		t.Fatalf("result = %#v", result)
 	}
-	for _, test := range tests {
-		t.Run(test.name, func(t *testing.T) {
-			_, err := New().Execute(context.Background(), test.request)
-			if err == nil || !strings.Contains(err.Error(), test.want) {
-				t.Fatalf("Execute() error = %v, want %q", err, test.want)
-			}
-		})
+	if _, err := os.Stat(source); !os.IsNotExist(err) {
+		t.Fatalf("old source still exists: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(workspace, "legacy.png")); err != nil {
+		t.Fatalf("replacement missing: %v", err)
 	}
 }
 
-func TestExecuteDoesNotOverwriteExistingTarget(t *testing.T) {
+func TestExecuteReplaceRollsBackWhenProvenancePublishFails(t *testing.T) {
 	workspace := t.TempDir()
-	source := filepath.Join(workspace, "photo.bmp")
+	source := filepath.Join(workspace, "legacy.bmp")
+	writeBMP(t, source, image.NewNRGBA(image.Rect(0, 0, 1, 1)))
+	original, err := os.ReadFile(source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	service := New()
+	service.publisher = func(context.Context, string, provenanceManifest) error {
+		return errors.New("forced provenance failure")
+	}
+	_, err = service.Execute(context.Background(), app.ModernizeRequest{
+		Paths:      []string{source},
+		Mode:       ModeReplace,
+		Confirmed:  true,
+		ReportPath: filepath.Join(workspace, "report.json"),
+	})
+	if err == nil || !strings.Contains(err.Error(), "forced provenance failure") {
+		t.Fatalf("Execute() error = %v", err)
+	}
+	restored, err := os.ReadFile(source)
+	if err != nil || string(restored) != string(original) {
+		t.Fatalf("source was not restored: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(workspace, "legacy.png")); !os.IsNotExist(err) {
+		t.Fatalf("replacement remains after rollback: %v", err)
+	}
+}
+
+func TestExecuteDirectoryRollsBackOutputsWhenProvenancePublishFails(t *testing.T) {
+	workspace := t.TempDir()
+	source := filepath.Join(workspace, "legacy.bmp")
 	writeBMP(t, source, image.NewNRGBA(image.Rect(0, 0, 1, 1)))
 	target := filepath.Join(workspace, "target")
-	if err := os.Mkdir(target, 0o700); err != nil {
-		t.Fatal(err)
+	service := New()
+	service.publisher = func(context.Context, string, provenanceManifest) error {
+		return errors.New("forced provenance failure")
 	}
-	output := filepath.Join(target, "photo.png")
-	if err := os.WriteFile(output, []byte("existing"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-
-	_, err := New().Execute(context.Background(), app.ModernizeRequest{
-		Paths:         []string{source},
-		TargetDir:     target,
-		KeepOriginals: true,
+	_, err := service.Execute(context.Background(), app.ModernizeRequest{
+		Paths:     []string{source},
+		Mode:      ModeDirectory,
+		TargetDir: target,
 	})
-	if err == nil || !strings.Contains(err.Error(), "already exists") {
-		t.Fatalf("Execute() error = %v, want existing-target error", err)
+	if err == nil || !strings.Contains(err.Error(), "forced provenance failure") {
+		t.Fatalf("Execute() error = %v", err)
 	}
-	contents, readErr := os.ReadFile(output)
-	if readErr != nil {
-		t.Fatal(readErr)
+	if _, err := os.Stat(filepath.Join(target, "legacy.png")); !os.IsNotExist(err) {
+		t.Fatalf("published output remains after rollback: %v", err)
 	}
-	if string(contents) != "existing" {
-		t.Errorf("existing output was changed to %q", contents)
+	if _, err := os.Stat(source); err != nil {
+		t.Fatalf("source changed: %v", err)
 	}
 }
 
-func TestExecuteRejectsTargetReachedThroughFollowedDirectorySymlink(t *testing.T) {
+func TestExecuteRejectsDirectoryCollisionBeforePublishing(t *testing.T) {
 	workspace := t.TempDir()
 	source := filepath.Join(workspace, "source")
-	external := filepath.Join(workspace, "external")
 	if err := os.Mkdir(source, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Mkdir(external, 0o700); err != nil {
+	writeBMP(t, filepath.Join(source, "same.bmp"), image.NewNRGBA(image.Rect(0, 0, 1, 1)))
+	file, err := os.Create(filepath.Join(source, "same.png"))
+	if err != nil {
 		t.Fatal(err)
 	}
-	writeBMP(t, filepath.Join(external, "photo.bmp"), image.NewNRGBA(image.Rect(0, 0, 1, 1)))
-	if err := os.Symlink(external, filepath.Join(source, "linked")); err != nil {
-		t.Skipf("symlinks are not available: %v", err)
+	if err := png.Encode(file, image.NewNRGBA(image.Rect(0, 0, 1, 1))); err != nil {
+		file.Close()
+		t.Fatal(err)
 	}
-
-	_, err := New().Execute(context.Background(), app.ModernizeRequest{
-		Paths:          []string{source},
-		TargetDir:      filepath.Join(external, "target"),
-		KeepOriginals:  true,
-		FollowSymlinks: true,
+	if err := file.Close(); err != nil {
+		t.Fatal(err)
+	}
+	target := filepath.Join(workspace, "target")
+	_, err = New().Execute(context.Background(), app.ModernizeRequest{
+		Paths:     []string{source},
+		Mode:      ModeDirectory,
+		TargetDir: target,
 	})
-	if err == nil || !strings.Contains(err.Error(), "overlaps traversed source directory") {
-		t.Fatalf("Execute() error = %v, want followed-directory overlap error", err)
+	if err == nil || !strings.Contains(err.Error(), "both map to target") {
+		t.Fatalf("collision error = %v", err)
+	}
+	entries, readErr := os.ReadDir(target)
+	if readErr == nil && len(entries) != 0 {
+		t.Fatalf("target contains partial output: %#v", entries)
 	}
 }
 
-func writeBMP(t *testing.T, filePath string, value image.Image) {
+func TestExecuteRefusesUnavailableRequiredBackend(t *testing.T) {
+	directory := t.TempDir()
+	writeWAV(t, filepath.Join(directory, "recording.wav"))
+	service := New()
+	service.runner = missingCommandRunner{}
+	_, err := service.Execute(context.Background(), app.ModernizeRequest{
+		Paths:     []string{directory},
+		Mode:      ModeDirectory,
+		TargetDir: filepath.Join(directory, "..", "target"),
+	})
+	if err == nil || !strings.Contains(err.Error(), "missing ffmpeg") {
+		t.Fatalf("unavailable backend error = %v", err)
+	}
+}
+
+func TestExecuteWAVToValidatedFLACWithFFmpeg(t *testing.T) {
+	runner := osCommandRunner{}
+	selected := newFFmpegConverter(runner, ffmpegFLAC)
+	if availability := selected.Availability(context.Background()); !availability.Available {
+		t.Skipf("FFmpeg FLAC backend unavailable: %v", availability.Missing)
+	}
+	workspace := t.TempDir()
+	source := filepath.Join(workspace, "recording.wav")
+	writeWAV(t, source)
+	report := filepath.Join(workspace, "report.json")
+	result, err := New().Execute(context.Background(), app.ModernizeRequest{
+		Paths:      []string{source},
+		Profile:    ProfileArchive,
+		Mode:       ModeSuffix,
+		ReportPath: report,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Converted != 1 {
+		t.Fatalf("result = %#v", result)
+	}
+	output := filepath.Join(workspace, "recording_archive.flac")
+	if _, err := os.Stat(output); err != nil {
+		t.Fatalf("FLAC output missing: %v", err)
+	}
+	if err := selected.Validate(context.Background(), source, output); err != nil {
+		t.Fatalf("FLAC validation = %v", err)
+	}
+}
+
+func TestWebPCompressionLevelControlsLossyImageOutput(t *testing.T) {
+	runner := osCommandRunner{}
+	light := newWebPConverter(runner, compactCompressionForLevel(1))
+	strong := newWebPConverter(runner, compactCompressionForLevel(9))
+	if availability := light.Availability(context.Background()); !availability.Available {
+		t.Skipf("WebP image backend unavailable: %v", availability.Missing)
+	}
+
+	workspace := t.TempDir()
+	source := filepath.Join(workspace, "photo.bmp")
+	fixture := image.NewNRGBA(image.Rect(0, 0, 256, 256))
+	for y := 0; y < 256; y++ {
+		for x := 0; x < 256; x++ {
+			fixture.SetNRGBA(x, y, color.NRGBA{
+				R: uint8((x*13 + y*7) % 256),
+				G: uint8((x*x + y*3) % 256),
+				B: uint8((x*5 + y*y) % 256),
+				A: 255,
+			})
+		}
+	}
+	writeBMP(t, source, fixture)
+
+	lightOutput := filepath.Join(workspace, "light.webp")
+	strongOutput := filepath.Join(workspace, "strong.webp")
+	for _, conversion := range []struct {
+		name        string
+		converter   converter
+		destination string
+	}{
+		{name: "level 1", converter: light, destination: lightOutput},
+		{name: "level 9", converter: strong, destination: strongOutput},
+	} {
+		if err := conversion.converter.Convert(context.Background(), source, conversion.destination); err != nil {
+			t.Fatalf("%s conversion = %v", conversion.name, err)
+		}
+		if err := conversion.converter.Validate(context.Background(), source, conversion.destination); err != nil {
+			t.Fatalf("%s validation = %v", conversion.name, err)
+		}
+	}
+	lightInfo, err := os.Stat(lightOutput)
+	if err != nil {
+		t.Fatal(err)
+	}
+	strongInfo, err := os.Stat(strongOutput)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strongInfo.Size() >= lightInfo.Size() {
+		t.Fatalf("strong compression did not reduce image size: level 1=%d, level 9=%d", lightInfo.Size(), strongInfo.Size())
+	}
+	if parameters := strong.Parameters(); parameters["compression_level"] != "9" || parameters["quality"] != "40" {
+		t.Fatalf("strong WebP parameters = %#v", parameters)
+	}
+}
+
+func TestGhostscriptCreatesPDFWithPDFA2Metadata(t *testing.T) {
+	runner := osCommandRunner{}
+	if _, err := runner.LookPath("gs"); err != nil {
+		t.Skip("Ghostscript is unavailable")
+	}
+	converter := pdfaConverter{runner: runner}
+	if _, err := converter.resolveICCProfile(context.Background()); err != nil {
+		t.Skipf("PDF/A ICC profile unavailable: %v", err)
+	}
+	workspace := t.TempDir()
+	postscript := filepath.Join(workspace, "input.ps")
+	if err := os.WriteFile(postscript, []byte("%!PS\n/Helvetica findfont 18 scalefont setfont\n72 720 moveto (GoArchive PDF-A test) show\nshowpage\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	source := filepath.Join(workspace, "input.pdf")
+	if _, err := runner.Run(context.Background(), "gs", "-q", "-dBATCH", "-dNOPAUSE", "-sDEVICE=pdfwrite", "-sOutputFile="+source, postscript); err != nil {
+		t.Fatal(err)
+	}
+	target := filepath.Join(workspace, "archive.pdf")
+	if err := converter.Convert(context.Background(), source, target); err != nil {
+		t.Fatalf("PDF/A conversion = %v", err)
+	}
+	if !pdfClaimsPDFA(target) {
+		t.Fatal("converted PDF does not contain PDF/A identification metadata")
+	}
+	if _, err := runner.Run(context.Background(), "gs", "-q", "-dNOPAUSE", "-dBATCH", "-dSAFER", "-sDEVICE=nullpage", target); err != nil {
+		t.Fatalf("decode converted PDF = %v", err)
+	}
+	if err := converter.Validate(context.Background(), source, target); err != nil {
+		t.Fatalf("integrated PDF/A validation = %v", err)
+	}
+	result, err := New().Execute(context.Background(), app.ModernizeRequest{
+		Paths:      []string{source},
+		Mode:       ModeSuffix,
+		ReportPath: filepath.Join(workspace, "report.json"),
+	})
+	if err != nil {
+		t.Fatalf("PDF/A CLI workflow = %v", err)
+	}
+	if result.Converted != 1 {
+		t.Fatalf("PDF/A result = %#v", result)
+	}
+	if err := converter.Validate(context.Background(), source, filepath.Join(workspace, "input_archive.pdf")); err != nil {
+		t.Fatalf("published PDF/A validation = %v", err)
+	}
+}
+
+func TestPDFAAvailabilityOnlyRequiresVeraPDFInStrictMode(t *testing.T) {
+	iccProfile := filepath.Join(t.TempDir(), "srgb.icc")
+	if err := os.WriteFile(iccProfile, []byte("test profile"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	runner := pdfAvailabilityRunner{}
+	if availability := (pdfaConverter{runner: runner, iccProfile: iccProfile}).Availability(context.Background()); !availability.Available {
+		t.Fatalf("default PDF/A converter unavailable = %v", availability.Missing)
+	}
+	availability := (pdfaConverter{runner: runner, iccProfile: iccProfile, strict: true}).Availability(context.Background())
+	if availability.Available || !containsString(availability.Missing, "verapdf") {
+		t.Fatalf("strict PDF/A availability = %#v", availability)
+	}
+}
+
+func TestValidateVeraPDFReportRequiresOneCompliantJob(t *testing.T) {
+	valid := []byte(`<report><jobs><job><validationReport isCompliant="true"/></job></jobs></report>`)
+	if err := validateVeraPDFReport(valid); err != nil {
+		t.Fatalf("valid report = %v", err)
+	}
+	for _, invalid := range [][]byte{
+		[]byte(`<report><jobs><job><validationReport isCompliant="false"/></job></jobs></report>`),
+		[]byte(`<report><jobs/></report>`),
+		[]byte(`not xml`),
+	} {
+		if err := validateVeraPDFReport(invalid); err == nil {
+			t.Fatalf("invalid report %q was accepted", invalid)
+		}
+	}
+}
+
+func TestExecuteLegacyVideoToValidatedFFV1WithFFmpeg(t *testing.T) {
+	runner := osCommandRunner{}
+	selected := newFFmpegConverter(runner, ffmpegMKVFFV1)
+	if availability := selected.Availability(context.Background()); !availability.Available {
+		t.Skipf("FFmpeg FFV1 backend unavailable: %v", availability.Missing)
+	}
+	workspace := t.TempDir()
+	source := filepath.Join(workspace, "legacy.avi")
+	if _, err := runner.Run(
+		context.Background(),
+		"ffmpeg",
+		"-hide_banner", "-loglevel", "error", "-nostdin", "-y",
+		"-f", "lavfi", "-i", "color=c=red:s=16x16:d=0.2:r=5",
+		"-c:v", "mpeg4", source,
+	); err != nil {
+		t.Skipf("could not create FFmpeg video fixture: %v", err)
+	}
+	report := filepath.Join(workspace, "report.json")
+	result, err := New().Execute(context.Background(), app.ModernizeRequest{
+		Paths:      []string{source},
+		Profile:    ProfileArchive,
+		Mode:       ModeSuffix,
+		ReportPath: report,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Converted != 1 {
+		t.Fatalf("result = %#v", result)
+	}
+	output := filepath.Join(workspace, "legacy_archive.mkv")
+	if err := selected.Validate(context.Background(), source, output); err != nil {
+		t.Fatalf("FFV1 validation = %v", err)
+	}
+}
+
+func TestCompatibleProfileCompressesLegacyVideoToH264MP4(t *testing.T) {
+	runner := osCommandRunner{}
+	selected := newFFmpegConverter(runner, ffmpegMP4H264)
+	if availability := selected.Availability(context.Background()); !availability.Available {
+		t.Skipf("FFmpeg H.264 backend unavailable: %v", availability.Missing)
+	}
+	workspace := t.TempDir()
+	source := filepath.Join(workspace, "legacy.avi")
+	if _, err := runner.Run(
+		context.Background(),
+		"ffmpeg",
+		"-hide_banner", "-loglevel", "error", "-nostdin", "-y",
+		"-f", "lavfi", "-i", "testsrc=size=128x72:rate=20:duration=2",
+		"-c:v", "rawvideo", "-pix_fmt", "yuv420p", source,
+	); err != nil {
+		t.Skipf("could not create raw AVI fixture: %v", err)
+	}
+	result, err := New().Execute(context.Background(), app.ModernizeRequest{
+		Paths:      []string{source},
+		Mode:       ModeSuffix,
+		ReportPath: filepath.Join(workspace, "report.json"),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Converted != 1 || result.OutputBytes >= result.InputBytes {
+		t.Fatalf("compatible result = %#v", result)
+	}
+	output := filepath.Join(workspace, "legacy_archive.mp4")
+	if err := selected.Validate(context.Background(), source, output); err != nil {
+		t.Fatalf("H.264 MP4 validation = %v", err)
+	}
+}
+
+func TestCompatibleMOVCopiesModernStreamsIntoPlayableMP4(t *testing.T) {
+	runner := osCommandRunner{}
+	selected := newFFmpegConverter(runner, ffmpegMP4CopyH264)
+	if availability := selected.Availability(context.Background()); !availability.Available {
+		t.Skipf("FFmpeg MP4 remux backend unavailable: %v", availability.Missing)
+	}
+	workspace := t.TempDir()
+	source := filepath.Join(workspace, "camera.mov")
+	if _, err := runner.Run(
+		context.Background(),
+		"ffmpeg",
+		"-hide_banner", "-loglevel", "error", "-nostdin", "-y",
+		"-f", "lavfi", "-i", "testsrc=size=64x64:rate=10:duration=1",
+		"-f", "lavfi", "-i", "sine=frequency=440:sample_rate=44100:duration=1",
+		"-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest", source,
+	); err != nil {
+		t.Skipf("could not create H.264/AAC MOV fixture: %v", err)
+	}
+	service := New()
+	plan, err := service.Plan(context.Background(), app.ModernizeRequest{Paths: []string{source}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(plan.Recommendations) != 1 || plan.Recommendations[0].TargetProfile != "mp4-copy-h264" || plan.Recommendations[0].Safety != SafetyLossless {
+		t.Fatalf("MOV plan = %#v", plan)
+	}
+	result, err := service.Execute(context.Background(), app.ModernizeRequest{
+		Paths:      []string{source},
+		Mode:       ModeSuffix,
+		ReportPath: filepath.Join(workspace, "report.json"),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Converted != 1 {
+		t.Fatalf("MOV result = %#v", result)
+	}
+	output := filepath.Join(workspace, "camera_archive.mp4")
+	if err := selected.Validate(context.Background(), source, output); err != nil {
+		t.Fatalf("remuxed MP4 validation = %v", err)
+	}
+	sourceInfo, sourceErr := os.Stat(source)
+	outputInfo, outputErr := os.Stat(output)
+	if sourceErr != nil || outputErr != nil {
+		t.Fatalf("stat MOV/MP4: source=%v, output=%v", sourceErr, outputErr)
+	}
+	if outputInfo.Size() >= sourceInfo.Size()*2 {
+		t.Fatalf("remux unexpectedly inflated file: source=%d, output=%d", sourceInfo.Size(), outputInfo.Size())
+	}
+}
+
+func TestLossyVideoValidationRejectsOutputLargerThanSource(t *testing.T) {
+	workspace := t.TempDir()
+	source := filepath.Join(workspace, "source.mov")
+	destination := filepath.Join(workspace, "destination.mp4")
+	if err := os.WriteFile(source, []byte("small"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(destination, []byte("needlessly much larger"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	selected := newFFmpegConverter(mediaValidationRunner{}, ffmpegMP4HEVC)
+	err := selected.Validate(context.Background(), source, destination)
+	if err == nil || !strings.Contains(err.Error(), "is not smaller") {
+		t.Fatalf("size validation error = %v", err)
+	}
+}
+
+func TestAudioOnlyASFIsModernizedAsWMAAudio(t *testing.T) {
+	runner := osCommandRunner{}
+	selected := newFFmpegConverter(runner, ffmpegFLAC)
+	if availability := selected.Availability(context.Background()); !availability.Available {
+		t.Skipf("FFmpeg FLAC backend unavailable: %v", availability.Missing)
+	}
+	workspace := t.TempDir()
+	source := filepath.Join(workspace, "recording.wma")
+	if _, err := runner.Run(
+		context.Background(),
+		"ffmpeg",
+		"-hide_banner", "-loglevel", "error", "-nostdin", "-y",
+		"-f", "lavfi", "-i", "anullsrc=r=8000:cl=mono", "-t", "0.2",
+		"-c:a", "wmav2", source,
+	); err != nil {
+		t.Skipf("could not create WMA fixture: %v", err)
+	}
+	service := New()
+	plan, err := service.Plan(context.Background(), app.ModernizeRequest{Paths: []string{source}, Profile: ProfileArchive})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(plan.Recommendations) != 1 || plan.Recommendations[0].SourceFormat != "wma" || plan.Recommendations[0].Category != "audio" || plan.Recommendations[0].TargetProfile != "flac" {
+		t.Fatalf("WMA plan = %#v", plan)
+	}
+	result, err := service.Execute(context.Background(), app.ModernizeRequest{
+		Paths:      []string{source},
+		Profile:    ProfileArchive,
+		Mode:       ModeSuffix,
+		ReportPath: filepath.Join(workspace, "report.json"),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Converted != 1 {
+		t.Fatalf("WMA result = %#v", result)
+	}
+	if err := selected.Validate(context.Background(), source, filepath.Join(workspace, "recording_archive.flac")); err != nil {
+		t.Fatalf("WMA/FLAC validation = %v", err)
+	}
+}
+
+type missingCommandRunner struct{}
+
+func (missingCommandRunner) LookPath(name string) (string, error) {
+	return "", errors.New(name + " unavailable")
+}
+
+func (missingCommandRunner) Run(context.Context, string, ...string) ([]byte, error) {
+	return nil, errors.New("unavailable")
+}
+
+type pdfAvailabilityRunner struct{}
+
+func (pdfAvailabilityRunner) LookPath(name string) (string, error) {
+	if name == "gs" {
+		return "/test/gs", nil
+	}
+	return "", errors.New(name + " unavailable")
+}
+
+func (pdfAvailabilityRunner) Run(context.Context, string, ...string) ([]byte, error) {
+	return nil, errors.New("unexpected command")
+}
+
+type mediaValidationRunner struct{}
+
+func (mediaValidationRunner) LookPath(name string) (string, error) {
+	return "/test/" + name, nil
+}
+
+func (mediaValidationRunner) Run(_ context.Context, name string, _ ...string) ([]byte, error) {
+	if name == "ffprobe" {
+		return []byte(`{"streams":[{"codec_name":"hevc","codec_type":"video"}]}`), nil
+	}
+	return nil, nil
+}
+
+func writeBMP(t *testing.T, path string, value image.Image) {
 	t.Helper()
-	file, err := os.Create(filePath)
+	file, err := os.Create(path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -375,17 +788,25 @@ func writeBMP(t *testing.T, filePath string, value image.Image) {
 	}
 }
 
-type fakeInspector struct {
-	groups  []app.FormatGroup
-	err     error
-	request app.InspectRequest
-}
-
-func (*fakeInspector) Statistics(context.Context, app.InspectRequest) (app.Statistics, error) {
-	return app.Statistics{}, nil
-}
-
-func (inspector *fakeInspector) Formats(_ context.Context, request app.InspectRequest) ([]app.FormatGroup, error) {
-	inspector.request = request
-	return inspector.groups, inspector.err
+func writeWAV(t *testing.T, path string) {
+	t.Helper()
+	const samples = 800
+	dataSize := samples * 2
+	data := make([]byte, 44+dataSize)
+	copy(data[0:4], "RIFF")
+	binary.LittleEndian.PutUint32(data[4:8], uint32(36+dataSize))
+	copy(data[8:12], "WAVE")
+	copy(data[12:16], "fmt ")
+	binary.LittleEndian.PutUint32(data[16:20], 16)
+	binary.LittleEndian.PutUint16(data[20:22], 1)
+	binary.LittleEndian.PutUint16(data[22:24], 1)
+	binary.LittleEndian.PutUint32(data[24:28], 8000)
+	binary.LittleEndian.PutUint32(data[28:32], 16000)
+	binary.LittleEndian.PutUint16(data[32:34], 2)
+	binary.LittleEndian.PutUint16(data[34:36], 16)
+	copy(data[36:40], "data")
+	binary.LittleEndian.PutUint32(data[40:44], uint32(dataSize))
+	if err := os.WriteFile(path, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
 }

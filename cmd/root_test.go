@@ -459,13 +459,40 @@ func TestModernizePlanCommandUsesPolicyService(t *testing.T) {
 
 	var stdout, stderr bytes.Buffer
 	root := NewRootCmd(&stdout, &stderr)
-	root.SetArgs([]string{"modernize", "plan", directory})
+	root.SetArgs([]string{"modernize", "scan", directory})
 	if err := root.Execute(); err != nil {
-		t.Fatalf("modernize plan error = %v; stderr = %q", err, stderr.String())
+		t.Fatalf("modernize scan error = %v; stderr = %q", err, stderr.String())
 	}
-	for _, want := range []string{"candidates: 2", "skipped: 1", "bmp", "png", "lossless", "wav", "flac"} {
+	for _, want := range []string{"candidates: 2", "current: 1", "ready: 2", "bmp", "png", "lossless", "wav", "m4a"} {
 		if !strings.Contains(stdout.String(), want) {
 			t.Errorf("plan output %q does not contain %q", stdout.String(), want)
+		}
+	}
+}
+
+func TestModernizeHelpListsProfilesAndCompactCompressionLevel(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	root := NewRootCmd(&stdout, &stderr)
+	root.SetArgs([]string{"modernize", "scan", "--help"})
+	if err := root.Execute(); err != nil {
+		t.Fatalf("modernize help error = %v; stderr = %q", err, stderr.String())
+	}
+	for _, want := range []string{"compatible, archive, balanced, or compact", "--compression-level", "higher is smaller and more lossy"} {
+		if !strings.Contains(stdout.String(), want) {
+			t.Errorf("help output %q does not contain %q", stdout.String(), want)
+		}
+	}
+}
+
+func TestModernizeRejectsInvalidCompactCompressionFlags(t *testing.T) {
+	for _, arguments := range [][]string{
+		{"modernize", "scan", "unused", "--profile", "compact", "--compression-level", "0"},
+		{"modernize", "scan", "unused", "--profile", "compact", "--compression-level", "10"},
+	} {
+		root := NewRootCmd(&bytes.Buffer{}, &bytes.Buffer{})
+		root.SetArgs(arguments)
+		if err := root.Execute(); err == nil || !strings.Contains(err.Error(), "between 1 and 9") {
+			t.Errorf("arguments %v error = %v", arguments, err)
 		}
 	}
 }

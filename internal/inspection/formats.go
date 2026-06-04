@@ -1,6 +1,8 @@
 package inspection
 
 import (
+	"bytes"
+	"encoding/binary"
 	"fmt"
 	"mime"
 	"os"
@@ -42,6 +44,9 @@ func DetectFormat(filePath string) (FileFormat, error) {
 		return FileFormat{}, fmt.Errorf("open for format detection: %w", err)
 	}
 	defer file.Close()
+	if legacy, found := detectLegacyRaster(file, info.Size()); found {
+		return legacy, nil
+	}
 
 	detected, err := mimetype.DetectReader(file)
 	if err != nil {
@@ -55,6 +60,46 @@ func DetectFormat(filePath string) (FileFormat, error) {
 
 	mediaType := normalizeMediaType(detected.String())
 	return newFileFormat(formatLabel(detected, mediaType), mediaType), nil
+}
+
+func detectLegacyRaster(file *os.File, size int64) (FileFormat, bool) {
+	header := make([]byte, 128)
+	read, _ := file.ReadAt(header, 0)
+	header = header[:read]
+	if len(header) >= 4 {
+		switch {
+		case validPCXHeader(header):
+			return newFileFormat("pcx", "image/x-pcx"), true
+		case header[0] == 0x01 && header[1] == 0xda && header[2] <= 1 && (header[3] == 1 || header[3] == 2):
+			return newFileFormat("sgi", "image/x-sgi"), true
+		case binary.BigEndian.Uint32(header[:4]) == 0x59a66a95:
+			return newFileFormat("ras", "image/x-sun-raster"), true
+		}
+	}
+	const tgaFooter = "TRUEVISION-XFILE.\x00"
+	if size >= int64(len(tgaFooter)) {
+		footer := make([]byte, len(tgaFooter))
+		if _, err := file.ReadAt(footer, size-int64(len(footer))); err == nil && bytes.Equal(footer, []byte(tgaFooter)) {
+			return newFileFormat("tga", "image/x-tga"), true
+		}
+	}
+	return FileFormat{}, false
+}
+
+func validPCXHeader(header []byte) bool {
+	if len(header) < 128 || header[0] != 0x0a || header[1] > 5 || header[2] != 1 || header[64] != 0 {
+		return false
+	}
+	if header[3] != 1 && header[3] != 2 && header[3] != 4 && header[3] != 8 {
+		return false
+	}
+	xMin := binary.LittleEndian.Uint16(header[4:6])
+	yMin := binary.LittleEndian.Uint16(header[6:8])
+	xMax := binary.LittleEndian.Uint16(header[8:10])
+	yMax := binary.LittleEndian.Uint16(header[10:12])
+	planes := header[65]
+	bytesPerLine := binary.LittleEndian.Uint16(header[66:68])
+	return xMax >= xMin && yMax >= yMin && planes >= 1 && planes <= 4 && bytesPerLine > 0
 }
 
 func hasMIMEAncestor(detected *mimetype.MIME, expected string) bool {
