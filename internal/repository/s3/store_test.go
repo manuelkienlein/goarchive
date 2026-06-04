@@ -19,9 +19,12 @@ import (
 	"GoArchive/internal/repository"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
+	awsv4 "github.com/aws/aws-sdk-go-v2/aws/signer/v4"
 	awss3 "github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/aws/aws-sdk-go-v2/service/s3/types"
 	"github.com/aws/smithy-go"
+	"github.com/aws/smithy-go/middleware"
+	smithyhttp "github.com/aws/smithy-go/transport/http"
 )
 
 func TestStorePutOpenListAndDeleteSingleObject(t *testing.T) {
@@ -124,6 +127,136 @@ func TestStoreReportsSpoolUploadAndDownloadProgress(t *testing.T) {
 		if !found {
 			t.Errorf("events %#v contain no completed %s event", events, phase)
 		}
+	}
+}
+
+func TestProgressReadSeekerTracksReadsWithoutRegressingOnRetry(t *testing.T) {
+	var events []progress.Event
+	tracker := progress.NewTracker(progress.ReporterFunc(func(event progress.Event) {
+		events = append(events, event)
+	}), progress.PhaseUpload, "part.zip", 16)
+	reader := &progressReadSeeker{
+		source:  bytes.NewReader([]byte("abcdef")),
+		tracker: tracker,
+		offset:  10,
+	}
+	buffer := make([]byte, 3)
+	if read, err := reader.Read(buffer); err != nil || read != 3 {
+		t.Fatalf("first Read() = %d, %v", read, err)
+	}
+	tracker.SetDetailImmediate("first read")
+	if current := events[len(events)-1].Current; current != 13 {
+		t.Fatalf("first progress = %d, want 13", current)
+	}
+
+	if _, err := reader.Seek(0, io.SeekStart); err != nil {
+		t.Fatal(err)
+	}
+	if read, err := reader.Read(buffer[:2]); err != nil || read != 2 {
+		t.Fatalf("retry Read() = %d, %v", read, err)
+	}
+	tracker.SetDetailImmediate("retry read")
+	if current := events[len(events)-1].Current; current != 13 {
+		t.Fatalf("retry regressed progress to %d", current)
+	}
+
+	if read, err := reader.Read(buffer); err != nil || read != 3 {
+		t.Fatalf("final Read() = %d, %v", read, err)
+	}
+	if read, err := reader.Read(buffer); err != nil && !errors.Is(err, io.EOF) || read != 1 {
+		t.Fatalf("tail Read() = %d, %v", read, err)
+	}
+	tracker.SetDetailImmediate("complete")
+	if current := events[len(events)-1].Current; current != 16 {
+		t.Fatalf("final progress = %d, want 16", current)
+	}
+}
+
+func TestPayloadSHA256MiddlewareUsesPrecomputedHash(t *testing.T) {
+	want := strings.Repeat("a", 64)
+	called := false
+	next := middleware.FinalizeHandlerFunc(func(ctx context.Context, _ middleware.FinalizeInput) (
+		middleware.FinalizeOutput,
+		middleware.Metadata,
+		error,
+	) {
+		called = true
+		if got := awsv4.GetPayloadHash(ctx); got != want {
+			t.Errorf("payload hash = %q, want %q", got, want)
+		}
+		return middleware.FinalizeOutput{}, middleware.Metadata{}, nil
+	})
+	if _, _, err := (&payloadSHA256Middleware{hash: want}).HandleFinalize(
+		context.Background(), middleware.FinalizeInput{}, next,
+	); err != nil {
+		t.Fatal(err)
+	}
+	if !called {
+		t.Fatal("payload hash middleware did not call the next handler")
+	}
+
+	options := awss3.Options{}
+	withPayloadSHA256(want)(&options)
+	stack := middleware.NewStack(t.Name(), smithyhttp.NewStackRequest)
+	if err := stack.Finalize.Add(&awsv4.ComputePayloadSHA256{}, middleware.After); err != nil {
+		t.Fatal(err)
+	}
+	for _, apiOption := range options.APIOptions {
+		if err := apiOption(stack); err != nil {
+			t.Fatalf("apply payload hash API option: %v", err)
+		}
+	}
+	ids := stack.Finalize.List()
+	if len(ids) != 2 || ids[0] != "GoArchivePrecomputedPayloadSHA256" || ids[1] != (&awsv4.ComputePayloadSHA256{}).ID() {
+		t.Errorf("finalize middleware order = %#v", ids)
+	}
+}
+
+func TestStoreMultipartReportsPreparationBeforeStreamingUpload(t *testing.T) {
+	api := newFakeClient()
+	var events []progress.Event
+	store, err := newWithClient(Config{
+		Bucket: "bucket", Prefix: "family", WorkingDir: t.TempDir(),
+		Progress: progress.ReporterFunc(func(event progress.Event) {
+			events = append(events, event)
+		}),
+	}, api, options{
+		partSize: minimumMultipartPartSize, multipartThreshold: 1, maxPartAttempts: 1, sleep: noSleep,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	contents := bytes.Repeat([]byte("x"), minimumMultipartPartSize+1024)
+	if _, err := store.Put(context.Background(), repository.PutObject{
+		Key: "archives/data/part-0001.zip", Body: bytes.NewReader(contents), Size: int64(len(contents)),
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	preparationDoneAt, uploadStartedAt := -1, -1
+	var prepared, uploaded progress.Event
+	for index, event := range events {
+		switch event.Phase {
+		case progress.PhaseUploadPrepare:
+			if event.Done {
+				prepared = event
+				preparationDoneAt = index
+			}
+		case progress.PhaseUpload:
+			if uploadStartedAt < 0 {
+				uploadStartedAt = index
+			}
+			if event.Done {
+				uploaded = event
+			}
+		}
+	}
+	want := int64(len(contents))
+	if preparationDoneAt < 0 || prepared.Current != want || prepared.Total != want {
+		t.Errorf("multipart preparation = %#v at %d", prepared, preparationDoneAt)
+	}
+	if uploadStartedAt <= preparationDoneAt || !uploaded.Done || uploaded.Current != want || uploaded.Total != want {
+		t.Errorf("multipart upload = %#v at %d after preparation %d", uploaded, uploadStartedAt, preparationDoneAt)
 	}
 }
 

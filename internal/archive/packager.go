@@ -38,20 +38,32 @@ func writePart(
 	done := make(chan error, 1)
 	go func() {
 		err := writeZIP(ctx, writer, files, value, artifactKey, target.Compression, target.CompressionLevel, tracker)
+		if err == nil {
+			tracker.Done()
+		}
 		_ = writer.CloseWithError(err)
 		done <- err
 	}()
+	objectBody := io.Reader(reader)
+	var localStoreTracker *progress.Tracker
+	if target.Backend == "local" {
+		localStoreTracker = progress.NewTracker(reporter, progress.PhaseUpload, objectKey, -1)
+		objectBody = progress.Reader{Source: reader, Tracker: localStoreTracker}
+	}
 
 	info, putErr := store.Put(ctx, repository.PutObject{
 		Key:         objectKey,
-		Body:        reader,
+		Body:        objectBody,
 		Size:        -1,
 		ContentType: "application/zip",
 	})
+	if putErr == nil && localStoreTracker != nil {
+		localStoreTracker.SetTotal(info.Size)
+		localStoreTracker.Done()
+	}
 	if putErr != nil {
 		_ = reader.CloseWithError(putErr)
 	}
-	tracker.Done()
 	writeErr := <-done
 	if writeErr != nil {
 		return manifest.Artifact{}, fmt.Errorf("create artifact %q: %w", artifactKey, writeErr)

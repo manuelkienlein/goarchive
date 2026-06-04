@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"sort"
 	"text/tabwriter"
+	"time"
 
 	"GoArchive/internal/app"
 	appconfig "GoArchive/internal/config"
@@ -113,6 +114,7 @@ func newArchiveCreateCmd(service app.ArchiveService, current func() appconfig.Co
 				return err
 			}
 
+			started := time.Now()
 			progressRun := startProgress(cmd, ui)
 			defer progressRun.Stop()
 			created, err := service.Create(progressRun.Context(), app.CreateArchiveRequest{
@@ -126,22 +128,42 @@ func newArchiveCreateCmd(service app.ArchiveService, current func() appconfig.Co
 			if err != nil {
 				return fmt.Errorf("create archive: %w", err)
 			}
+			elapsed := time.Since(started)
+			var artifactBytes int64
+			for _, artifact := range created.Artifacts {
+				artifactBytes += artifact.Size
+			}
 
 			_, err = fmt.Fprintf(
 				cmd.OutOrStdout(),
-				"Created archive %s in repository %s.\nfiles: %d\nbytes: %d (%s)\nartifacts: %d\n",
+				"Created archive %s in repository %s.\nfiles: %d\ndirectories: %d\nsymlinks: %d\nbytes: %d (%s)\nartifacts: %d\nartifact_bytes: %d (%s)\nduration: %s\n",
 				created.ArchiveID,
 				repository.Name,
 				created.Statistics.Files,
+				created.Statistics.Directories,
+				created.Statistics.Symlinks,
 				created.Statistics.Bytes,
 				humanBytes(created.Statistics.Bytes),
 				len(created.Artifacts),
+				artifactBytes,
+				humanBytes(artifactBytes),
+				archiveSummaryDuration(elapsed),
 			)
 			return err
 		},
 	}
 	command.Flags().StringVar(&name, "name", "", "human-readable archive name")
 	return command
+}
+
+func archiveSummaryDuration(value time.Duration) string {
+	if value < time.Millisecond {
+		return "<1ms"
+	}
+	if value < time.Second {
+		return value.Round(time.Millisecond).String()
+	}
+	return value.Round(100 * time.Millisecond).String()
 }
 
 func newArchiveListCmd(service app.ArchiveService, current func() appconfig.Config) *cobra.Command {

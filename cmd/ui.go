@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path"
 	"strings"
 	"sync"
 	"time"
@@ -145,8 +146,10 @@ type progressEventMsg progress.Event
 type progressFinishedMsg struct{}
 
 type progressRow struct {
-	event   progress.Event
-	started time.Time
+	event    progress.Event
+	stages   map[progress.Phase]progress.Event
+	partName string
+	started  time.Time
 }
 
 type progressModel struct {
@@ -164,6 +167,9 @@ func newProgressModel(cancel context.CancelFunc, colorEnabled bool) progressMode
 	bar := progressbar.New(progressbar.WithWidth(24), progressbar.WithoutPercentage())
 	if colorEnabled {
 		spin.Style = lipgloss.NewStyle().Foreground(lipgloss.Color("#7D56F4"))
+	} else {
+		bar.FullColor = lipgloss.NoColor{}
+		bar.EmptyColor = lipgloss.NoColor{}
 	}
 	return progressModel{
 		spinner: spin,
@@ -182,21 +188,37 @@ func (model progressModel) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 	switch message := message.(type) {
 	case progressEventMsg:
 		event := progress.Event(message)
-		key := string(event.Phase) + "\x00" + event.Object
+		key, partName := progressRowKey(event)
 		row, exists := model.rows[key]
 		if !exists {
 			row.started = time.Now()
 			model.order = append(model.order, key)
-		} else if row.event.Done && !event.Done && event.Current == 0 {
+		} else if row.done() && !event.Done && event.Current == 0 {
 			row.started = time.Now()
 		}
 		row.event = event
+		if partName != "" {
+			row.partName = partName
+			if row.stages == nil {
+				row.stages = make(map[progress.Phase]progress.Event)
+			}
+			if event.Phase == progress.PhaseUploadPrepare || event.Phase == progress.PhaseUpload {
+				if _, stageStarted := row.stages[event.Phase]; !stageStarted {
+					row.started = time.Now()
+				}
+			}
+			row.stages[event.Phase] = event
+		}
 		model.rows[key] = row
 		model.trimRows()
 		return model, nil
 	case progressFinishedMsg:
+		completed := model.completedOutput()
 		model.finished = true
-		return model, tea.Quit
+		if completed == "" {
+			return model, tea.Quit
+		}
+		return model, tea.Sequence(tea.Println(completed), tea.Quit)
 	case tea.KeyPressMsg:
 		if message.Keystroke() == "ctrl+c" {
 			model.cancel()
@@ -222,7 +244,7 @@ func (model *progressModel) trimRows() {
 	for len(model.order) > 6 {
 		removeAt := -1
 		for index, key := range model.order {
-			if model.rows[key].event.Done {
+			if model.rows[key].done() {
 				removeAt = index
 				break
 			}
@@ -239,16 +261,87 @@ func (model progressModel) View() tea.View {
 	if model.finished || len(model.rows) == 0 {
 		return tea.NewView("")
 	}
+	return tea.NewView(model.renderRows(false))
+}
+
+func (model progressModel) completedOutput() string {
+	return model.renderRows(true)
+}
+
+func (model progressModel) renderRows(completedOnly bool) string {
 	var lines []string
 	for _, key := range model.order {
 		row := model.rows[key]
+		if completedOnly && !row.done() {
+			continue
+		}
 		lines = append(lines, model.renderRow(row))
 	}
-	return tea.NewView(strings.Join(lines, "\n"))
+	return strings.Join(lines, "\n")
 }
 
 func (model progressModel) renderRow(row progressRow) string {
+	if row.partName != "" {
+		return model.renderArchivePartRow(row)
+	}
+	return model.renderEventRow(row.event, row.started, phaseLabel(row.event.Phase))
+}
+
+func (model progressModel) renderArchivePartRow(row progressRow) string {
 	event := row.event
+	detail := row.packingStatus()
+	packaged, packaging := row.stages[progress.PhasePackage]
+	if upload, exists := row.stages[progress.PhaseUpload]; exists && (!packaging || packaged.Done) {
+		event = upload
+		if upload.Done {
+			detail += " · Upload ✓"
+		} else {
+			detail += " · Uploading"
+		}
+	} else if preparation, exists := row.stages[progress.PhaseUploadPrepare]; exists {
+		event = preparation
+		stage := preparation.Detail
+		if stage == "" {
+			stage = "Preparing multipart upload"
+		}
+		detail += " · " + stage
+	} else if packaging {
+		event = packaged
+		if spooled, spooling := row.stages[progress.PhaseSpool]; spooling {
+			if spooled.Current > 0 {
+				detail += fmt.Sprintf(" · %s staged", humanBytes(spooled.Current))
+			} else {
+				detail += " · Staging for upload"
+			}
+		} else if _, uploading := row.stages[progress.PhaseUpload]; uploading {
+			detail += " · Uploading"
+		}
+	} else if spooled, exists := row.stages[progress.PhaseSpool]; exists {
+		event = spooled
+		detail = "Staging for upload"
+	}
+	event.Object = row.partName
+	event.Detail = detail
+	event.Done = row.done()
+	return model.renderEventRow(event, row.started, "Archive part")
+}
+
+func (row progressRow) packingStatus() string {
+	packaged, exists := row.stages[progress.PhasePackage]
+	if !exists {
+		return "Packing"
+	}
+	if packaged.Done || (packaged.Total > 0 && packaged.Current >= packaged.Total) {
+		return "Packing ✓"
+	}
+	if packaged.Total > 0 {
+		percent := 100 * float64(packaged.Current) / float64(packaged.Total)
+		return fmt.Sprintf("Packing %.0f%%", min(percent, 100))
+	}
+	return "Packing"
+}
+
+func (model progressModel) renderEventRow(event progress.Event, started time.Time, label string) string {
 	mark := model.spinner.View()
 	if event.Done {
 		mark = "✓"
@@ -256,7 +349,6 @@ func (model progressModel) renderRow(row progressRow) string {
 			mark = lipgloss.NewStyle().Foreground(lipgloss.Color("#04B575")).Render(mark)
 		}
 	}
-	label := phaseLabel(event.Phase)
 	if model.color {
 		label = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("#7D56F4")).Render(label)
 	}
@@ -272,8 +364,8 @@ func (model progressModel) renderRow(row progressRow) string {
 			percent = 1
 		}
 		amount = fmt.Sprintf("  %s  %s", model.bar.ViewAs(percent), progressAmount(event))
-		if !event.Done && event.Current > 0 {
-			elapsed := time.Since(row.started)
+		if !event.Done && event.Current > 0 && event.Current < event.Total {
+			elapsed := time.Since(started)
 			if elapsed > 0 {
 				rate := float64(event.Current) / elapsed.Seconds()
 				remaining := float64(event.Total-event.Current) / rate
@@ -294,6 +386,53 @@ func (model progressModel) renderRow(row progressRow) string {
 		currentItem = "  · " + currentItem
 	}
 	return fmt.Sprintf("%s %s%s%s%s", mark, label, object, amount, currentItem)
+}
+
+func (row progressRow) done() bool {
+	if row.partName == "" {
+		return row.event.Done
+	}
+	if upload, exists := row.stages[progress.PhaseUpload]; exists {
+		return upload.Done
+	}
+	if _, exists := row.stages[progress.PhaseSpool]; exists {
+		return false
+	}
+	if _, exists := row.stages[progress.PhaseUploadPrepare]; exists {
+		return false
+	}
+	packaged, exists := row.stages[progress.PhasePackage]
+	return exists && packaged.Done
+}
+
+func progressRowKey(event progress.Event) (string, string) {
+	if partName, ok := archivePartName(event); ok {
+		return "archive-part\x00" + partName, partName
+	}
+	return string(event.Phase) + "\x00" + event.Object, ""
+}
+
+func archivePartName(event progress.Event) (string, bool) {
+	switch event.Phase {
+	case progress.PhasePackage, progress.PhaseSpool, progress.PhaseUploadPrepare, progress.PhaseUpload:
+	default:
+		return "", false
+	}
+	cleaned := path.Clean("/" + strings.TrimSpace(event.Object))
+	if path.Base(path.Dir(cleaned)) != "data" {
+		return "", false
+	}
+	name := path.Base(cleaned)
+	number := strings.TrimSuffix(strings.TrimPrefix(name, "part-"), ".zip")
+	if number == "" || name != "part-"+number+".zip" {
+		return "", false
+	}
+	for _, character := range number {
+		if character < '0' || character > '9' {
+			return "", false
+		}
+	}
+	return name, true
 }
 
 func progressAmount(event progress.Event) string {
@@ -348,21 +487,22 @@ func compactDuration(value time.Duration) string {
 
 func phaseLabel(phase progress.Phase) string {
 	labels := map[progress.Phase]string{
-		progress.PhaseConnect:   "Connecting",
-		progress.PhaseList:      "Listing objects",
-		progress.PhaseScan:      "Scanning",
-		progress.PhaseDetect:    "Detecting formats",
-		progress.PhaseHash:      "Hashing",
-		progress.PhaseInventory: "Inventory",
-		progress.PhasePackage:   "Packaging",
-		progress.PhaseConvert:   "Converting",
-		progress.PhasePublish:   "Publishing report",
-		progress.PhaseSpool:     "Preparing upload",
-		progress.PhaseUpload:    "Uploading",
-		progress.PhaseDownload:  "Downloading",
-		progress.PhaseVerify:    "Verifying",
-		progress.PhaseRestore:   "Restoring",
-		progress.PhaseDelete:    "Deleting",
+		progress.PhaseConnect:       "Connecting",
+		progress.PhaseList:          "Listing objects",
+		progress.PhaseScan:          "Scanning",
+		progress.PhaseDetect:        "Detecting formats",
+		progress.PhaseHash:          "Hashing",
+		progress.PhaseInventory:     "Inventory",
+		progress.PhasePackage:       "Packaging",
+		progress.PhaseConvert:       "Converting",
+		progress.PhasePublish:       "Publishing report",
+		progress.PhaseSpool:         "Preparing upload",
+		progress.PhaseUploadPrepare: "Preparing multipart",
+		progress.PhaseUpload:        "Uploading",
+		progress.PhaseDownload:      "Downloading",
+		progress.PhaseVerify:        "Verifying",
+		progress.PhaseRestore:       "Restoring",
+		progress.PhaseDelete:        "Deleting",
 	}
 	if label := labels[phase]; label != "" {
 		return label

@@ -40,6 +40,118 @@ func TestProgressModelRendersKnownAndUnknownWork(t *testing.T) {
 	}
 }
 
+func TestProgressModelCombinesArchivePartPackagingAndUpload(t *testing.T) {
+	model := newProgressModel(func() {}, false)
+	for _, event := range []internalprogress.Event{
+		{Phase: internalprogress.PhasePackage, Object: "data/part-0001.zip", Current: 512, Total: 1024},
+		{Phase: internalprogress.PhaseSpool, Object: "archives/2026/08/id/data/part-0001.zip", Current: 256, Total: -1},
+	} {
+		updated, _ := model.Update(progressEventMsg(event))
+		model = updated.(progressModel)
+	}
+	if len(model.rows) != 1 || len(model.order) != 1 {
+		t.Fatalf("part progress rows = %d, order = %#v", len(model.rows), model.order)
+	}
+	view := model.View().Content
+	for _, want := range []string{"Archive part", "part-0001.zip", "512 B/1.0 KiB", "Packing 50%", "256 B staged"} {
+		if !strings.Contains(view, want) {
+			t.Errorf("packaging view %q does not contain %q", view, want)
+		}
+	}
+	if strings.Contains(view, "\n") {
+		t.Errorf("packaging and spooling use multiple lines: %q", view)
+	}
+
+	for _, event := range []internalprogress.Event{
+		{Phase: internalprogress.PhasePackage, Object: "data/part-0001.zip", Current: 1024, Total: 1024, Done: true},
+		{Phase: internalprogress.PhaseSpool, Object: "archives/2026/08/id/data/part-0001.zip", Current: 256, Total: -1, Done: true},
+	} {
+		updated, _ := model.Update(progressEventMsg(event))
+		model = updated.(progressModel)
+	}
+	updated, _ := model.Update(progressEventMsg(internalprogress.Event{
+		Phase: internalprogress.PhaseUploadPrepare, Object: "archives/2026/08/id/data/part-0001.zip",
+		Current: 128, Total: 256, Detail: "Calculating multipart checksums",
+	}))
+	model = updated.(progressModel)
+	view = model.View().Content
+	for _, want := range []string{"Packing ✓", "128 B/256 B", "Calculating multipart checksums"} {
+		if !strings.Contains(view, want) {
+			t.Errorf("preparation view %q does not contain %q", view, want)
+		}
+	}
+
+	updated, _ = model.Update(progressEventMsg(internalprogress.Event{
+		Phase: internalprogress.PhaseUpload, Object: "archives/2026/08/id/data/part-0001.zip", Current: 128, Total: 256,
+	}))
+	model = updated.(progressModel)
+	view = model.View().Content
+	for _, want := range []string{"Archive part", "part-0001.zip", "128 B/256 B", "Packing ✓", "Uploading"} {
+		if !strings.Contains(view, want) {
+			t.Errorf("upload view %q does not contain %q", view, want)
+		}
+	}
+	if len(model.rows) != 1 || strings.Contains(view, "\n") {
+		t.Errorf("combined upload view = %q, rows = %d", view, len(model.rows))
+	}
+
+	updated, _ = model.Update(progressEventMsg(internalprogress.Event{
+		Phase: internalprogress.PhaseUpload, Object: "archives/2026/08/id/data/part-0001.zip", Current: 256, Total: 256, Done: true,
+	}))
+	model = updated.(progressModel)
+	view = model.View().Content
+	if !strings.Contains(view, "✓ Archive part") || !strings.Contains(view, "Upload ✓") {
+		t.Errorf("completed upload view = %q", view)
+	}
+}
+
+func TestProgressModelKeepsCompletedLocalArchivePartOnFinish(t *testing.T) {
+	model := newProgressModel(func() {}, false)
+	for _, event := range []internalprogress.Event{
+		{Phase: internalprogress.PhaseInventory, Object: "source files", Current: 1, Total: 1, Done: true},
+		{Phase: internalprogress.PhasePackage, Object: "data/part-0001.zip", Current: 1024, Total: 1024, Done: true},
+		{Phase: internalprogress.PhaseUpload, Object: "archives/id/data/part-0001.zip", Current: 768, Total: 768, Done: true},
+		{Phase: internalprogress.PhasePackage, Object: "data/part-0002.zip", Current: 512, Total: 1024},
+		{Phase: internalprogress.PhaseUpload, Object: "archives/id/data/part-0002.zip", Current: 384, Total: -1},
+	} {
+		updated, _ := model.Update(progressEventMsg(event))
+		model = updated.(progressModel)
+	}
+	updated, _ := model.Update(progressFinishedMsg{})
+	model = updated.(progressModel)
+
+	if view := model.View().Content; view != "" {
+		t.Errorf("finished managed view = %q, want empty view", view)
+	}
+	view := model.completedOutput()
+	for _, want := range []string{
+		"✓ Inventory", "✓ Archive part", "part-0001.zip", "768 B/768 B", "Packing ✓", "Upload ✓",
+	} {
+		if !strings.Contains(view, want) {
+			t.Errorf("finished local view %q does not contain %q", view, want)
+		}
+	}
+	if strings.Contains(view, "part-0002.zip") {
+		t.Errorf("finished local view contains incomplete row: %q", view)
+	}
+	if strings.Contains(view, "\x1b[") {
+		t.Errorf("uncolored completed output contains ANSI sequences: %q", view)
+	}
+}
+
+func TestArchivePartNameRejectsUnrelatedUploads(t *testing.T) {
+	for _, event := range []internalprogress.Event{
+		{Phase: internalprogress.PhaseUpload, Object: "manifest.json"},
+		{Phase: internalprogress.PhaseDownload, Object: "data/part-0001.zip"},
+		{Phase: internalprogress.PhaseUploadPrepare, Object: "data/photo.zip"},
+		{Phase: internalprogress.PhaseUpload, Object: "data/photo.zip"},
+	} {
+		if name, ok := archivePartName(event); ok {
+			t.Errorf("archivePartName(%#v) = %q, true", event, name)
+		}
+	}
+}
+
 func TestProgressModelCancelsWorkOnControlC(t *testing.T) {
 	canceled := false
 	model := newProgressModel(func() { canceled = true }, false)

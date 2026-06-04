@@ -218,6 +218,11 @@ und SHA-256 feststehen. Für Verify und Restore werden entfernte ZIP-Parts dort
 ebenfalls temporär gespeichert. Das Verzeichnis braucht daher mindestens Platz
 für das größte erzeugte beziehungsweise heruntergeladene ZIP-Part.
 
+Im interaktiven Terminal fasst GoArchive Packing, Spooling,
+Multipart-Vorbereitung und Upload eines ZIP-Parts in einer `Archive part`-Zeile
+zusammen. Der Uploadbalken basiert auf den Bytes, die das AWS SDK tatsächlich
+aus der vorbereiteten Datei liest.
+
 Für größere Archive kann ein separates Volume verwendet werden:
 
 ```yaml

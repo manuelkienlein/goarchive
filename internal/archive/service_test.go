@@ -139,7 +139,7 @@ func TestServiceCreateAndListLocalArchive(t *testing.T) {
 	if verified.Artifacts != 2 || verified.Files != 2 || verified.FileBytes != 11 || verified.ArtifactBytes == 0 {
 		t.Errorf("Verify() result = %#v", verified)
 	}
-	for _, phase := range []progress.Phase{progress.PhaseInventory, progress.PhasePackage, progress.PhaseVerify} {
+	for _, phase := range []progress.Phase{progress.PhaseInventory, progress.PhasePackage, progress.PhaseUpload, progress.PhaseVerify} {
 		found := false
 		for _, event := range progressEvents {
 			if event.Phase == phase && event.Done {
