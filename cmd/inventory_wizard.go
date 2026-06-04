@@ -12,6 +12,11 @@ import (
 	"github.com/spf13/cobra"
 )
 
+const (
+	inventoryTraversalFollowSymlinks = "follow-symlinks"
+	inventoryTraversalIgnoreHidden   = "ignore-hidden"
+)
+
 func runInventoryWizard(command *cobra.Command, ui *uiOptions, options *inventoryOptions) ([]string, error) {
 	workingDirectory, err := os.Getwd()
 	if err != nil {
@@ -23,6 +28,7 @@ func runInventoryWizard(command *cobra.Command, ui *uiOptions, options *inventor
 	includeTypeFilter := strings.Join(inventoryIncludedTypes(options), ", ")
 	excludeTypeFilter := strings.Join(options.excludeTypes, ", ")
 	excludeDirectoryFilter := strings.Join(options.excludeDirs, ", ")
+	traversalOptions := inventoryTraversalSelections(options)
 	duplicateMode := "all"
 	if options.duplicatesOnly {
 		duplicateMode = "duplicates"
@@ -83,13 +89,16 @@ func runInventoryWizard(command *cobra.Command, ui *uiOptions, options *inventor
 					huh.NewOption("Unique files only", "unique"),
 				).
 				Value(&duplicateMode),
-			huh.NewConfirm().
-				Title("Follow symbolic links?").
-				Value(&options.followSymlinks),
-			huh.NewConfirm().
-				Title("Ignore hidden files and directories?").
-				Description("Skip names beginning with a dot.").
-				Value(&options.ignoreHidden),
+			huh.NewMultiSelect[string]().
+				Title("Traversal options").
+				Description("Space toggles an option; both options may be combined.").
+				Options(
+					huh.NewOption("Follow symbolic links", inventoryTraversalFollowSymlinks),
+					huh.NewOption("Ignore hidden files and directories", inventoryTraversalIgnoreHidden),
+				).
+				Value(&traversalOptions).
+				Filterable(false).
+				Height(4),
 		).Title("Filters"),
 		huh.NewGroup(
 			huh.NewInput().
@@ -101,14 +110,14 @@ func runInventoryWizard(command *cobra.Command, ui *uiOptions, options *inventor
 				DescriptionFunc(func() string {
 					paths := append([]string{primarySource}, splitSourcePaths(additionalSources)...)
 					return fmt.Sprintf(
-						"Sources:\n  %s\nInclude types: %s\nExclude types: %s\nExclude directories: %s\nSize: %s\nDuplicates: %s\nHidden: %s\nOutput: %s%s",
+						"Sources:\n  %s\nInclude types: %s\nExclude types: %s\nExclude directories: %s\nSize: %s\nDuplicates: %s\nTraversal: %s\nOutput: %s%s",
 						strings.Join(paths, "\n  "),
 						fallback(strings.TrimSpace(includeTypeFilter), "all"),
 						fallback(strings.TrimSpace(excludeTypeFilter), "none"),
 						fallback(strings.TrimSpace(excludeDirectoryFilter), "none"),
 						inventorySizeSummary(options.minimumSize, options.maximumSize),
 						duplicateMode,
-						inventoryHiddenSummary(options.ignoreHidden),
+						inventoryTraversalSummary(traversalOptions),
 						options.output,
 						inventoryOverwriteNote(options.output),
 					)
@@ -133,6 +142,7 @@ func runInventoryWizard(command *cobra.Command, ui *uiOptions, options *inventor
 	options.excludeDirs = splitInventoryTypes(excludeDirectoryFilter)
 	options.duplicatesOnly = duplicateMode == "duplicates"
 	options.uniqueOnly = duplicateMode == "unique"
+	applyInventoryTraversalSelections(options, traversalOptions)
 	options.output = strings.TrimSpace(options.output)
 	if _, err := os.Lstat(options.output); err == nil {
 		options.force = true
@@ -155,11 +165,44 @@ func inventoryFilePickerKeyMap() *huh.KeyMap {
 	return keyMap
 }
 
-func inventoryHiddenSummary(ignore bool) string {
-	if ignore {
-		return "ignored"
+func inventoryTraversalSelections(options *inventoryOptions) []string {
+	var selected []string
+	if options.followSymlinks {
+		selected = append(selected, inventoryTraversalFollowSymlinks)
 	}
-	return "included"
+	if options.ignoreHidden {
+		selected = append(selected, inventoryTraversalIgnoreHidden)
+	}
+	return selected
+}
+
+func applyInventoryTraversalSelections(options *inventoryOptions, selected []string) {
+	options.followSymlinks = false
+	options.ignoreHidden = false
+	for _, value := range selected {
+		switch value {
+		case inventoryTraversalFollowSymlinks:
+			options.followSymlinks = true
+		case inventoryTraversalIgnoreHidden:
+			options.ignoreHidden = true
+		}
+	}
+}
+
+func inventoryTraversalSummary(selected []string) string {
+	var labels []string
+	for _, value := range selected {
+		switch value {
+		case inventoryTraversalFollowSymlinks:
+			labels = append(labels, "follow symlinks")
+		case inventoryTraversalIgnoreHidden:
+			labels = append(labels, "ignore hidden")
+		}
+	}
+	if len(labels) == 0 {
+		return "default"
+	}
+	return strings.Join(labels, ", ")
 }
 
 func validateInventorySize(value string) error {
