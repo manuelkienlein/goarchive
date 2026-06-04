@@ -238,6 +238,14 @@ func TestInventoryCommandSupportsPathNameAndIgnoreFilters(t *testing.T) {
 	}
 }
 
+func TestInventoryCommandNoLongerExposesRespectGitIgnoreFlag(t *testing.T) {
+	command := NewRootCmd(&bytes.Buffer{}, &bytes.Buffer{})
+	command.SetArgs([]string{"inventory", t.TempDir(), "--respect-gitignore", "--output", "-"})
+	if err := command.Execute(); err == nil || !strings.Contains(err.Error(), "unknown flag") {
+		t.Fatalf("Execute() error = %v, want removed-flag error", err)
+	}
+}
+
 func TestInventoryCommandCanSkipErrorsAndWriteErrorCSV(t *testing.T) {
 	root := t.TempDir()
 	if err := os.WriteFile(filepath.Join(root, "readable.txt"), []byte("readable"), 0o600); err != nil {

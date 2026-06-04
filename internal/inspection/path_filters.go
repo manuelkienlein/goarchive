@@ -2,7 +2,6 @@ package inspection
 
 import (
 	"bufio"
-	"errors"
 	"fmt"
 	"os"
 	"path"
@@ -51,7 +50,7 @@ func newInventoryPathFilter(request app.InventoryRequest) (*inventoryPathFilter,
 	if err != nil {
 		return nil, err
 	}
-	ignore, err := newIgnoreMatcher(roots, request.RespectGitIgnore, request.IgnoreFiles)
+	ignore, err := newIgnoreMatcher(request.IgnoreFiles)
 	if err != nil {
 		return nil, err
 	}
@@ -210,15 +209,7 @@ func matchPathSegments(pattern, candidate []string) bool {
 }
 
 type ignoreMatcher struct {
-	roots            []string
-	respectGitIgnore bool
-	explicitRules    []ignoreRule
-	gitIgnoreCache   map[string]ignoreFile
-}
-
-type ignoreFile struct {
 	rules []ignoreRule
-	err   error
 }
 
 type ignoreRule struct {
@@ -232,11 +223,8 @@ type ignoreRule struct {
 	pathScope bool
 }
 
-func newIgnoreMatcher(roots []string, respectGitIgnore bool, ignoreFiles []string) (*ignoreMatcher, error) {
-	matcher := &ignoreMatcher{
-		roots: roots, respectGitIgnore: respectGitIgnore,
-		gitIgnoreCache: make(map[string]ignoreFile),
-	}
+func newIgnoreMatcher(ignoreFiles []string) (*ignoreMatcher, error) {
+	matcher := &ignoreMatcher{}
 	for _, fileName := range splitPatternValues(ignoreFiles) {
 		absolute, err := filepath.Abs(fileName)
 		if err != nil {
@@ -246,71 +234,13 @@ func newIgnoreMatcher(roots []string, respectGitIgnore bool, ignoreFiles []strin
 		if err != nil {
 			return nil, err
 		}
-		matcher.explicitRules = append(matcher.explicitRules, rules...)
+		matcher.rules = append(matcher.rules, rules...)
 	}
 	return matcher, nil
 }
 
 func (matcher *ignoreMatcher) matches(filePath string, isDirectory bool) (bool, error) {
-	ignored := false
-	if matcher.respectGitIgnore {
-		root, ok := matchingRoot(matcher.roots, filePath)
-		if ok {
-			for _, directory := range directoriesBetween(root, filepath.Dir(filePath)) {
-				ignorePath := filepath.Join(directory, ".gitignore")
-				ignoreFile := matcher.cachedGitIgnore(ignorePath)
-				if ignoreFile.err != nil {
-					return false, ignoreFile.err
-				}
-				ignored = applyIgnoreRules(ignoreFile.rules, filePath, isDirectory, ignored)
-			}
-		}
-	}
-	ignored = applyIgnoreRules(matcher.explicitRules, filePath, isDirectory, ignored)
-	return ignored, nil
-}
-
-func matchingRoot(roots []string, filePath string) (string, bool) {
-	for _, root := range roots {
-		if _, ok := relativeWithin(root, filePath); ok {
-			return root, true
-		}
-	}
-	return "", false
-}
-
-func directoriesBetween(root, target string) []string {
-	if relative, ok := relativeWithin(root, target); !ok {
-		return nil
-	} else if relative == filepath.Base(target) && filepath.Clean(root) == filepath.Clean(target) {
-		return []string{root}
-	}
-
-	directories := []string{root}
-	relative, _ := filepath.Rel(root, target)
-	if relative == "." {
-		return directories
-	}
-	current := root
-	for _, component := range strings.Split(relative, string(filepath.Separator)) {
-		current = filepath.Join(current, component)
-		directories = append(directories, current)
-	}
-	return directories
-}
-
-func (matcher *ignoreMatcher) cachedGitIgnore(fileName string) ignoreFile {
-	fileName = filepath.Clean(fileName)
-	if cached, ok := matcher.gitIgnoreCache[fileName]; ok {
-		return cached
-	}
-	rules, err := readIgnoreRules(fileName)
-	if errors.Is(err, os.ErrNotExist) {
-		err = nil
-	}
-	result := ignoreFile{rules: rules, err: err}
-	matcher.gitIgnoreCache[fileName] = result
-	return result
+	return applyIgnoreRules(matcher.rules, filePath, isDirectory, false), nil
 }
 
 func readIgnoreRules(fileName string) ([]ignoreRule, error) {

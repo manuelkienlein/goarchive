@@ -158,7 +158,7 @@ goarchive inventory ./photos ./documents --output inventory.csv
 goarchive inventory ./photos --type png --min-size 10MiB --duplicates \
   --output large-duplicate-pngs.csv
 goarchive inventory . --include-path 'photos/**' --exclude-name '*.tmp' \
-  --respect-gitignore --ignore-file .archiveignore --output photos.csv
+  --ignore-file .gitignore --ignore-file .archiveignore --output photos.csv
 goarchive inventory /data --follow-symlinks --on-error skip \
   --error-output inventory-errors.csv --output inventory.csv
 ```
@@ -180,11 +180,12 @@ möglich.
 Pfadfilter werden relativ zu jeder Quellwurzel ausgewertet und unterstützen
 `**` über Verzeichnisgrenzen hinweg. `--exclude-path` hat Vorrang vor
 `--include-path`; ein Muster ohne Pfadtrenner passt auf den Dateinamen.
-`--exclude-name` vergleicht ausschließlich den Basisnamen. Mit
-`--respect-gitignore` werden `.gitignore`-Dateien der jeweiligen Quelle samt
-verschachtelten Regeln und Negationen berücksichtigt. `--ignore-file` ergänzt
-weitere Dateien im selben, gitignore-artigen Format; ihre Regeln gelten relativ
-zum Verzeichnis der Ignore-Datei. Shell-Globs sollten in Anführungszeichen
+`--exclude-name` vergleicht ausschließlich den Basisnamen. Ignore-Dateien
+werden nicht automatisch geladen. `.gitignore`, `.archiveignore` und weitere
+gitignore-artige Dateien müssen jeweils explizit mit `--ignore-file` angegeben
+werden; das Flag ist wiederholbar. Die Regeln gelten relativ zum Verzeichnis
+der jeweiligen Ignore-Datei, unterstützen Negationen und werden in der
+angegebenen Reihenfolge ausgewertet. Shell-Globs sollten in Anführungszeichen
 gesetzt werden.
 
 Standardmäßig beendet ein nicht lesbarer Pfad, ein defekter verfolgter Symlink
@@ -212,7 +213,6 @@ komplette Verzeichnisbäume, deren Name mit einem Punkt beginnt.
 | `--include-path <muster>` | alle | Relatives Pfadmuster einschließen; `**` wird unterstützt |
 | `--exclude-path <muster>` | keiner | Relatives Pfadmuster ausschließen; `**` wird unterstützt |
 | `--exclude-name <muster>` | keiner | Dateinamenmuster ausschließen; wiederholbar |
-| `--respect-gitignore` | `false` | Verschachtelte `.gitignore`-Regeln anwenden |
 | `--ignore-file <datei>` | keiner | Zusätzliche gitignore-artige Regeldatei; wiederholbar |
 | `--on-error <modus>` | `fail` | Bei Pfadfehlern abbrechen (`fail`) oder fortfahren (`skip`) |
 | `--error-output <datei>` | keiner | Separate CSV für übersprungene Fehler; erfordert `--on-error skip` |

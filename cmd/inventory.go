@@ -18,25 +18,24 @@ import (
 )
 
 type inventoryOptions struct {
-	output           string
-	types            []string
-	includeTypes     []string
-	excludeTypes     []string
-	excludeDirs      []string
-	includePaths     []string
-	excludePaths     []string
-	excludeNames     []string
-	respectGitIgnore bool
-	ignoreFiles      []string
-	onError          string
-	errorOutput      string
-	minimumSize      string
-	maximumSize      string
-	duplicatesOnly   bool
-	uniqueOnly       bool
-	followSymlinks   bool
-	ignoreHidden     bool
-	force            bool
+	output         string
+	types          []string
+	includeTypes   []string
+	excludeTypes   []string
+	excludeDirs    []string
+	includePaths   []string
+	excludePaths   []string
+	excludeNames   []string
+	ignoreFiles    []string
+	onError        string
+	errorOutput    string
+	minimumSize    string
+	maximumSize    string
+	duplicatesOnly bool
+	uniqueOnly     bool
+	followSymlinks bool
+	ignoreHidden   bool
+	force          bool
 }
 
 func newInventoryCmd(service app.InventoryService, ui *uiOptions) *cobra.Command {
@@ -122,7 +121,6 @@ func newInventoryCmd(service app.InventoryService, ui *uiOptions) *cobra.Command
 				ExcludePathPatterns: options.excludePaths,
 				ExcludeNames:        options.excludeNames,
 				ExcludeDirectories:  options.excludeDirs,
-				RespectGitIgnore:    options.respectGitIgnore,
 				IgnoreFiles:         options.ignoreFiles,
 				ContinueOnError:     onError == "skip",
 				Filter: app.InventoryFilter{
@@ -181,7 +179,6 @@ func newInventoryCmd(service app.InventoryService, ui *uiOptions) *cobra.Command
 	flags.StringSliceVar(&options.includePaths, "include-path", nil, "root-relative path pattern to include (repeatable, supports **)")
 	flags.StringSliceVar(&options.excludePaths, "exclude-path", nil, "root-relative path pattern to exclude (repeatable, supports **)")
 	flags.StringSliceVar(&options.excludeNames, "exclude-name", nil, "file name pattern to exclude (repeatable)")
-	flags.BoolVar(&options.respectGitIgnore, "respect-gitignore", false, "apply .gitignore files found below each source")
 	flags.StringSliceVar(&options.ignoreFiles, "ignore-file", nil, "additional gitignore-style rule file (repeatable)")
 	flags.StringVar(&options.onError, "on-error", "fail", "error handling for unreadable paths: fail or skip")
 	flags.StringVar(&options.errorOutput, "error-output", "", "CSV report for skipped path errors (requires --on-error=skip)")
@@ -198,7 +195,7 @@ func newInventoryCmd(service app.InventoryService, ui *uiOptions) *cobra.Command
 
 func inventoryFlagsChanged(command *cobra.Command) bool {
 	for _, name := range []string{
-		"output", "type", "include-type", "exclude-type", "exclude-dir", "include-path", "exclude-path", "exclude-name", "respect-gitignore", "ignore-file", "on-error", "error-output", "min-size", "max-size", "duplicates", "unique", "follow-symlinks", "ignore-hidden", "force",
+		"output", "type", "include-type", "exclude-type", "exclude-dir", "include-path", "exclude-path", "exclude-name", "ignore-file", "on-error", "error-output", "min-size", "max-size", "duplicates", "unique", "follow-symlinks", "ignore-hidden", "force",
 	} {
 		if command.Flags().Changed(name) {
 			return true
