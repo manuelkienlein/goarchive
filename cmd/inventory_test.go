@@ -134,6 +134,12 @@ func TestInventoryCommandCanIgnoreHiddenEntries(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, ".hidden.txt"), []byte("hidden"), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.WriteFile(filepath.Join(root, ".DS_Store"), []byte("finder metadata"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "Thumbs.db"), []byte("windows metadata"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	hiddenDirectory := filepath.Join(root, ".private")
 	if err := os.Mkdir(hiddenDirectory, 0o700); err != nil {
 		t.Fatal(err)

@@ -118,7 +118,7 @@ func runInventoryWizard(command *cobra.Command, ui *uiOptions, options *inventor
 				Description("Space toggles an option; both options may be combined.").
 				Options(
 					huh.NewOption("Follow symbolic links", inventoryTraversalFollowSymlinks),
-					huh.NewOption("Ignore hidden files and directories", inventoryTraversalIgnoreHidden),
+					huh.NewOption("Ignore hidden entries and OS metadata", inventoryTraversalIgnoreHidden),
 				).
 				Value(&traversalOptions).
 				Filterable(false).

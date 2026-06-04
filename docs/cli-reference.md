@@ -200,8 +200,10 @@ Duplikate werden vor dem Filtern über den vollständigen gescannten Bestand
 bestimmt. Daher werden alle Kopien derselben SHA-256-Gruppe mit `duplicate=true`
 und derselben `duplicate_copies`-Anzahl ausgegeben. Reguläre Dateien werden
 standardmäßig unabhängig von ihrer Endung vollständig gehasht; Symlinks werden
-nur mit `--follow-symlinks` verfolgt. `--ignore-hidden` überspringt Dateien und
-komplette Verzeichnisbäume, deren Name mit einem Punkt beginnt.
+nur mit `--follow-symlinks` verfolgt. `--ignore-hidden` berücksichtigt Namen mit
+vorangestelltem Punkt, das Windows-Hidden-Attribut, macOS `UF_HIDDEN` sowie
+bekannte Betriebssystem-Metadateien wie `.DS_Store` und `Thumbs.db`. Passende
+Verzeichnisse werden mitsamt ihrem vollständigen Inhalt übersprungen.
 
 | Option | Standard | Bedeutung |
 | --- | --- | --- |
@@ -221,7 +223,7 @@ komplette Verzeichnisbäume, deren Name mit einem Punkt beginnt.
 | `--duplicates` | `false` | Nur Dateien aus Duplikatgruppen exportieren |
 | `--unique` | `false` | Nur Dateien ohne identische Kopie exportieren |
 | `--follow-symlinks` | `false` | Symbolische Links verfolgen |
-| `--ignore-hidden` | `false` | Dateien und Verzeichnisse mit vorangestelltem Punkt ignorieren |
+| `--ignore-hidden` | `false` | Versteckte Einträge und bekannte Betriebssystem-Metadateien ignorieren |
 | `--force`, `-f` | `false` | Vorhandene Ziel-CSV ersetzen |
 
 Ohne Pfade und lokale Optionen startet in einem interaktiven Terminal ein
