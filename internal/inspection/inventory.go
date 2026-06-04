@@ -30,6 +30,10 @@ func (*Service) Inventory(ctx context.Context, request app.InventoryRequest) (ap
 	if err != nil {
 		return app.InventoryResult{}, err
 	}
+	excludedDirectories, err := newDirectoryExcluder(request.Paths, request.ExcludeDirectories, request.FollowSymlinks)
+	if err != nil {
+		return app.InventoryResult{}, err
+	}
 
 	var result app.InventoryResult
 	entries := make([]app.InventoryEntry, 0)
@@ -75,7 +79,14 @@ func (*Service) Inventory(ctx context.Context, request app.InventoryRequest) (ap
 		return nil
 	}
 
-	if _, err := scan(ctx, request.Paths, request.FollowSymlinks, request.Progress, visitor); err != nil {
+	var skipEntry entrySkipper
+	if request.IgnoreHidden || excludedDirectories != nil {
+		skipEntry = func(filePath string, info os.FileInfo) bool {
+			return request.IgnoreHidden && hiddenEntry(filePath, info) ||
+				excludedDirectories != nil && excludedDirectories.matches(filePath, info)
+		}
+	}
+	if _, err := scanWithSkipper(ctx, request.Paths, request.FollowSymlinks, request.Progress, skipEntry, visitor); err != nil {
 		return app.InventoryResult{}, err
 	}
 	detectTracker.Done()
@@ -101,6 +112,93 @@ func (*Service) Inventory(ctx context.Context, request app.InventoryRequest) (ap
 		return result.Entries[i].Path < result.Entries[j].Path
 	})
 	return result, nil
+}
+
+func hiddenEntry(_ string, info os.FileInfo) bool {
+	return strings.HasPrefix(info.Name(), ".")
+}
+
+type directoryExcluder struct {
+	roots          []string
+	patterns       []directoryPattern
+	followSymlinks bool
+}
+
+type directoryPattern struct {
+	value      string
+	absolute   bool
+	pathScoped bool
+}
+
+func newDirectoryExcluder(paths, values []string, followSymlinks bool) (*directoryExcluder, error) {
+	patterns := make([]directoryPattern, 0, len(values))
+	for _, raw := range values {
+		for _, value := range strings.Split(raw, ",") {
+			value = strings.TrimSpace(value)
+			if value == "" {
+				continue
+			}
+			value = filepath.Clean(filepath.FromSlash(value))
+			if _, err := filepath.Match(value, ""); err != nil {
+				return nil, fmt.Errorf("invalid excluded directory pattern %q: %w", value, err)
+			}
+			patterns = append(patterns, directoryPattern{
+				value:      value,
+				absolute:   filepath.IsAbs(value),
+				pathScoped: strings.ContainsRune(value, filepath.Separator),
+			})
+		}
+	}
+	if len(patterns) == 0 {
+		return nil, nil
+	}
+
+	roots := make([]string, 0, len(paths))
+	for _, source := range paths {
+		absolute, err := filepath.Abs(source)
+		if err != nil {
+			return nil, fmt.Errorf("resolve source path %q for directory filters: %w", source, err)
+		}
+		roots = append(roots, filepath.Clean(absolute))
+	}
+	return &directoryExcluder{roots: roots, patterns: patterns, followSymlinks: followSymlinks}, nil
+}
+
+func (excluder *directoryExcluder) matches(filePath string, info os.FileInfo) bool {
+	if !info.IsDir() {
+		if info.Mode()&os.ModeSymlink == 0 || !excluder.followSymlinks {
+			return false
+		}
+		target, err := os.Stat(filePath)
+		if err != nil || !target.IsDir() {
+			return false
+		}
+	}
+
+	filePath = filepath.Clean(filePath)
+	for _, pattern := range excluder.patterns {
+		switch {
+		case pattern.absolute:
+			if matched, _ := filepath.Match(pattern.value, filePath); matched {
+				return true
+			}
+		case !pattern.pathScoped:
+			if matched, _ := filepath.Match(pattern.value, info.Name()); matched {
+				return true
+			}
+		default:
+			for _, root := range excluder.roots {
+				relative, err := filepath.Rel(root, filePath)
+				if err != nil || relative == ".." || strings.HasPrefix(relative, ".."+string(filepath.Separator)) {
+					continue
+				}
+				if matched, _ := filepath.Match(pattern.value, relative); matched {
+					return true
+				}
+			}
+		}
+	}
+	return false
 }
 
 func absolutePathSet(paths []string) (map[string]struct{}, error) {
@@ -137,6 +235,9 @@ func matchesInventoryFilter(entry app.InventoryEntry, filter app.InventoryFilter
 		return false
 	}
 	if filter.UniqueOnly && entry.Duplicate {
+		return false
+	}
+	if len(normalizedInventoryTypes(filter.ExcludeTypes)) > 0 && matchesInventoryType(entry, filter.ExcludeTypes) {
 		return false
 	}
 	return matchesInventoryType(entry, filter.Types)

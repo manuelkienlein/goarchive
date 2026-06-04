@@ -20,11 +20,15 @@ import (
 type inventoryOptions struct {
 	output         string
 	types          []string
+	includeTypes   []string
+	excludeTypes   []string
+	excludeDirs    []string
 	minimumSize    string
 	maximumSize    string
 	duplicatesOnly bool
 	uniqueOnly     bool
 	followSymlinks bool
+	ignoreHidden   bool
 	force          bool
 }
 
@@ -79,11 +83,14 @@ func newInventoryCmd(service app.InventoryService, ui *uiOptions) *cobra.Command
 			progressRun := startProgress(cmd, ui)
 			defer progressRun.Stop()
 			result, err := service.Inventory(progressRun.Context(), app.InventoryRequest{
-				Paths:          paths,
-				FollowSymlinks: options.followSymlinks,
-				ExcludePaths:   excluded,
+				Paths:              paths,
+				FollowSymlinks:     options.followSymlinks,
+				IgnoreHidden:       options.ignoreHidden,
+				ExcludePaths:       excluded,
+				ExcludeDirectories: options.excludeDirs,
 				Filter: app.InventoryFilter{
-					Types:          options.types,
+					Types:          inventoryIncludedTypes(&options),
+					ExcludeTypes:   options.excludeTypes,
 					MinimumSize:    minimumSize,
 					MaximumSize:    maximumSize,
 					DuplicatesOnly: options.duplicatesOnly,
@@ -123,12 +130,16 @@ func newInventoryCmd(service app.InventoryService, ui *uiOptions) *cobra.Command
 
 	flags := command.Flags()
 	flags.StringVarP(&options.output, "output", "o", "inventory.csv", "CSV output path, or - for stdout")
-	flags.StringSliceVarP(&options.types, "type", "t", nil, "file type, format, extension, or media type (repeatable)")
+	flags.StringSliceVarP(&options.types, "type", "t", nil, "file type, format, extension, or media type to include (repeatable)")
+	flags.StringSliceVar(&options.includeTypes, "include-type", nil, "file type, format, extension, or media type to include (repeatable)")
+	flags.StringSliceVar(&options.excludeTypes, "exclude-type", nil, "file type, format, extension, or media type to exclude (repeatable)")
+	flags.StringSliceVar(&options.excludeDirs, "exclude-dir", nil, "directory name or relative path pattern to exclude (repeatable)")
 	flags.StringVar(&options.minimumSize, "min-size", "", "minimum file size, for example 10MiB")
 	flags.StringVar(&options.maximumSize, "max-size", "", "maximum file size, for example 1GiB")
 	flags.BoolVar(&options.duplicatesOnly, "duplicates", false, "export only files whose SHA-256 occurs more than once")
 	flags.BoolVar(&options.uniqueOnly, "unique", false, "export only files whose SHA-256 occurs once")
 	flags.BoolVar(&options.followSymlinks, "follow-symlinks", false, "follow symbolic links")
+	flags.BoolVar(&options.ignoreHidden, "ignore-hidden", false, "ignore dot-prefixed files and directories")
 	flags.BoolVarP(&options.force, "force", "f", false, "replace an existing output file")
 	command.MarkFlagsMutuallyExclusive("duplicates", "unique")
 	return command
@@ -136,13 +147,19 @@ func newInventoryCmd(service app.InventoryService, ui *uiOptions) *cobra.Command
 
 func inventoryFlagsChanged(command *cobra.Command) bool {
 	for _, name := range []string{
-		"output", "type", "min-size", "max-size", "duplicates", "unique", "follow-symlinks", "force",
+		"output", "type", "include-type", "exclude-type", "exclude-dir", "min-size", "max-size", "duplicates", "unique", "follow-symlinks", "ignore-hidden", "force",
 	} {
 		if command.Flags().Changed(name) {
 			return true
 		}
 	}
 	return false
+}
+
+func inventoryIncludedTypes(options *inventoryOptions) []string {
+	result := make([]string, 0, len(options.types)+len(options.includeTypes))
+	result = append(result, options.types...)
+	return append(result, options.includeTypes...)
 }
 
 func writeInventoryCSV(writer io.Writer, entries []app.InventoryEntry) error {

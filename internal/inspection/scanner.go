@@ -11,6 +11,7 @@ import (
 )
 
 type fileVisitor func(string, os.FileInfo) error
+type entrySkipper func(string, os.FileInfo) bool
 
 // WalkResult describes physical directories traversed by WalkFiles. It allows
 // callers that write elsewhere to reject targets reached through a directory
@@ -46,7 +47,7 @@ func walkFiles(
 	reporter progress.Reporter,
 	visit func(string, os.FileInfo) error,
 ) (WalkResult, error) {
-	s, err := runScan(ctx, paths, followSymlinks, reporter, visit)
+	s, err := runScan(ctx, paths, followSymlinks, reporter, nil, visit)
 	if err != nil {
 		return WalkResult{}, err
 	}
@@ -70,6 +71,7 @@ type scanner struct {
 	seenPaths      map[string]struct{}
 	seenDirs       map[string]struct{}
 	counts         scanCounts
+	skipEntry      entrySkipper
 	visitFile      fileVisitor
 	tracker        *progress.Tracker
 }
@@ -81,7 +83,18 @@ func scan(
 	reporter progress.Reporter,
 	visitFile fileVisitor,
 ) (scanCounts, error) {
-	s, err := runScan(ctx, paths, followSymlinks, reporter, visitFile)
+	return scanWithSkipper(ctx, paths, followSymlinks, reporter, nil, visitFile)
+}
+
+func scanWithSkipper(
+	ctx context.Context,
+	paths []string,
+	followSymlinks bool,
+	reporter progress.Reporter,
+	skipEntry entrySkipper,
+	visitFile fileVisitor,
+) (scanCounts, error) {
+	s, err := runScan(ctx, paths, followSymlinks, reporter, skipEntry, visitFile)
 	if err != nil {
 		return scanCounts{}, err
 	}
@@ -93,6 +106,7 @@ func runScan(
 	paths []string,
 	followSymlinks bool,
 	reporter progress.Reporter,
+	skipEntry entrySkipper,
 	visitFile fileVisitor,
 ) (*scanner, error) {
 	if len(paths) == 0 {
@@ -104,6 +118,7 @@ func runScan(
 		followSymlinks: followSymlinks,
 		seenPaths:      make(map[string]struct{}),
 		seenDirs:       make(map[string]struct{}),
+		skipEntry:      skipEntry,
 		visitFile:      visitFile,
 		tracker:        progress.NewTracker(reporter, progress.PhaseScan, "source tree", 0),
 	}
@@ -133,6 +148,9 @@ func (s *scanner) visit(filePath string) error {
 	info, err := os.Lstat(filePath)
 	if err != nil {
 		return fmt.Errorf("inspect %q: %w", filePath, err)
+	}
+	if s.skipEntry != nil && s.skipEntry(filePath, info) {
+		return nil
 	}
 	s.tracker.Add(1)
 	if info.Mode()&os.ModeSymlink != 0 {

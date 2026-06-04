@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"charm.land/bubbles/v2/key"
 	"charm.land/huh/v2"
 	"github.com/spf13/cobra"
 )
@@ -19,7 +20,9 @@ func runInventoryWizard(command *cobra.Command, ui *uiOptions, options *inventor
 
 	primarySource := ""
 	additionalSources := ""
-	typeFilter := strings.Join(options.types, ", ")
+	includeTypeFilter := strings.Join(inventoryIncludedTypes(options), ", ")
+	excludeTypeFilter := strings.Join(options.excludeTypes, ", ")
+	excludeDirectoryFilter := strings.Join(options.excludeDirs, ", ")
 	duplicateMode := "all"
 	if options.duplicatesOnly {
 		duplicateMode = "duplicates"
@@ -35,7 +38,7 @@ func runInventoryWizard(command *cobra.Command, ui *uiOptions, options *inventor
 		huh.NewGroup(
 			huh.NewFilePicker().
 				Title("Source").
-				Description("Select a file or a directory to scan recursively.").
+				Description("Enter/right: open · Backspace/left: parent · Space: select file or directory.").
 				CurrentDirectory(workingDirectory).
 				DirAllowed(true).
 				FileAllowed(true).
@@ -52,9 +55,17 @@ func runInventoryWizard(command *cobra.Command, ui *uiOptions, options *inventor
 		).Title("Inventory sources"),
 		huh.NewGroup(
 			huh.NewInput().
-				Title("File types (optional)").
+				Title("Include file types (optional)").
 				Description("Comma-separated, for example png, image/jpeg, pdf.").
-				Value(&typeFilter),
+				Value(&includeTypeFilter),
+			huh.NewInput().
+				Title("Exclude file types (optional)").
+				Description("Exclusions override included types.").
+				Value(&excludeTypeFilter),
+			huh.NewInput().
+				Title("Exclude directories (optional)").
+				Description("Comma-separated names or relative path patterns, for example node_modules, cache/*.").
+				Value(&excludeDirectoryFilter),
 			huh.NewInput().
 				Title("Minimum size (optional)").
 				Description("Examples: 10MB, 10MiB.").
@@ -75,6 +86,10 @@ func runInventoryWizard(command *cobra.Command, ui *uiOptions, options *inventor
 			huh.NewConfirm().
 				Title("Follow symbolic links?").
 				Value(&options.followSymlinks),
+			huh.NewConfirm().
+				Title("Ignore hidden files and directories?").
+				Description("Skip names beginning with a dot.").
+				Value(&options.ignoreHidden),
 		).Title("Filters"),
 		huh.NewGroup(
 			huh.NewInput().
@@ -86,11 +101,14 @@ func runInventoryWizard(command *cobra.Command, ui *uiOptions, options *inventor
 				DescriptionFunc(func() string {
 					paths := append([]string{primarySource}, splitSourcePaths(additionalSources)...)
 					return fmt.Sprintf(
-						"Sources:\n  %s\nTypes: %s\nSize: %s\nDuplicates: %s\nOutput: %s%s",
+						"Sources:\n  %s\nInclude types: %s\nExclude types: %s\nExclude directories: %s\nSize: %s\nDuplicates: %s\nHidden: %s\nOutput: %s%s",
 						strings.Join(paths, "\n  "),
-						fallback(strings.TrimSpace(typeFilter), "all"),
+						fallback(strings.TrimSpace(includeTypeFilter), "all"),
+						fallback(strings.TrimSpace(excludeTypeFilter), "none"),
+						fallback(strings.TrimSpace(excludeDirectoryFilter), "none"),
 						inventorySizeSummary(options.minimumSize, options.maximumSize),
 						duplicateMode,
+						inventoryHiddenSummary(options.ignoreHidden),
 						options.output,
 						inventoryOverwriteNote(options.output),
 					)
@@ -101,7 +119,7 @@ func runInventoryWizard(command *cobra.Command, ui *uiOptions, options *inventor
 				Negative("Cancel").
 				Value(&confirmed),
 		).Title("Export"),
-	)
+	).WithKeyMap(inventoryFilePickerKeyMap())
 	if err := runHuhForm(command, ui, form); err != nil {
 		return nil, fmt.Errorf("inventory setup: %w", err)
 	}
@@ -109,7 +127,10 @@ func runInventoryWizard(command *cobra.Command, ui *uiOptions, options *inventor
 		return nil, errors.New("inventory creation canceled")
 	}
 
-	options.types = splitInventoryTypes(typeFilter)
+	options.types = nil
+	options.includeTypes = splitInventoryTypes(includeTypeFilter)
+	options.excludeTypes = splitInventoryTypes(excludeTypeFilter)
+	options.excludeDirs = splitInventoryTypes(excludeDirectoryFilter)
 	options.duplicatesOnly = duplicateMode == "duplicates"
 	options.uniqueOnly = duplicateMode == "unique"
 	options.output = strings.TrimSpace(options.output)
@@ -119,6 +140,26 @@ func runInventoryWizard(command *cobra.Command, ui *uiOptions, options *inventor
 		return nil, fmt.Errorf("inspect output path %q: %w", options.output, err)
 	}
 	return append([]string{strings.TrimSpace(primarySource)}, splitSourcePaths(additionalSources)...), nil
+}
+
+func inventoryFilePickerKeyMap() *huh.KeyMap {
+	keyMap := huh.NewDefaultKeyMap()
+	keyMap.FilePicker.Open = key.NewBinding(
+		key.WithKeys("enter", "l", "right", "space"),
+		key.WithHelp("enter", "open"),
+	)
+	keyMap.FilePicker.Select = key.NewBinding(
+		key.WithKeys("space"),
+		key.WithHelp("space", "select"),
+	)
+	return keyMap
+}
+
+func inventoryHiddenSummary(ignore bool) string {
+	if ignore {
+		return "ignored"
+	}
+	return "included"
 }
 
 func validateInventorySize(value string) error {

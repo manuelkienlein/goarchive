@@ -156,15 +156,18 @@ type InspectionService interface {
 }
 
 type InventoryRequest struct {
-	Paths          []string
-	FollowSymlinks bool
-	ExcludePaths   []string
-	Filter         InventoryFilter
-	Progress       progress.Reporter
+	Paths              []string
+	FollowSymlinks     bool
+	IgnoreHidden       bool
+	ExcludePaths       []string
+	ExcludeDirectories []string
+	Filter             InventoryFilter
+	Progress           progress.Reporter
 }
 
 type InventoryFilter struct {
 	Types          []string
+	ExcludeTypes   []string
 	MinimumSize    int64
 	MaximumSize    int64
 	DuplicatesOnly bool
