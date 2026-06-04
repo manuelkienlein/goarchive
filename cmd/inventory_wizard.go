@@ -113,6 +113,10 @@ func runInventoryWizard(command *cobra.Command, ui *uiOptions, options *inventor
 					huh.NewOption("Unique files only", "unique"),
 				).
 				Value(&duplicateMode),
+			huh.NewConfirm().
+				Title("Add duplicate cleanup details?").
+				Description("Adds group, wasted bytes, oldest/newest copy, and a keeper recommendation.").
+				Value(&options.duplicateDetails),
 			huh.NewMultiSelect[string]().
 				Title("Traversal options").
 				Description("Space toggles an option; both options may be combined.").
@@ -147,7 +151,7 @@ func runInventoryWizard(command *cobra.Command, ui *uiOptions, options *inventor
 				DescriptionFunc(func() string {
 					paths := append([]string{primarySource}, splitSourcePaths(additionalSources)...)
 					return fmt.Sprintf(
-						"Sources:\n  %s\nInclude types: %s\nExclude types: %s\nExclude directories: %s\nInclude paths: %s\nExclude paths: %s\nExclude names: %s\nIgnore rules: %s\nSize: %s\nDuplicates: %s\nTraversal: %s\nErrors: %s\nOutput: %s%s",
+						"Sources:\n  %s\nInclude types: %s\nExclude types: %s\nExclude directories: %s\nInclude paths: %s\nExclude paths: %s\nExclude names: %s\nIgnore rules: %s\nSize: %s\nDuplicates: %s\nDuplicate details: %t\nTraversal: %s\nErrors: %s\nOutput: %s%s",
 						strings.Join(paths, "\n  "),
 						fallback(strings.TrimSpace(includeTypeFilter), "all"),
 						fallback(strings.TrimSpace(excludeTypeFilter), "none"),
@@ -158,6 +162,7 @@ func runInventoryWizard(command *cobra.Command, ui *uiOptions, options *inventor
 						inventoryIgnoreSummary(ignoreFileFilter),
 						inventorySizeSummary(options.minimumSize, options.maximumSize),
 						duplicateMode,
+						options.duplicateDetails,
 						inventoryTraversalSummary(traversalOptions),
 						inventoryWizardErrorSummary(errorMode, options.errorOutput),
 						options.output,

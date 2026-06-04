@@ -48,9 +48,27 @@ func TestInventoryFiltersDetectedPNGDuplicatesAndExcludesOutput(t *testing.T) {
 		if !entry.Duplicate || entry.DuplicateCopies != 2 {
 			t.Errorf("duplicate data for %q = %t, %d", entry.Name, entry.Duplicate, entry.DuplicateCopies)
 		}
+		if entry.DuplicateGroup != "sha256:"+entry.Checksum || entry.DuplicateWastedBytes != int64(len(png)) {
+			t.Errorf("duplicate group for %q = %q, %d", entry.Name, entry.DuplicateGroup, entry.DuplicateWastedBytes)
+		}
+		if entry.OldestCopy == "" || entry.NewestCopy == "" {
+			t.Errorf("duplicate age metadata for %q = %q, %q", entry.Name, entry.OldestCopy, entry.NewestCopy)
+		}
 		if len(entry.Checksum) != 64 || entry.ModifiedAt == "" || entry.Mode == "" {
 			t.Errorf("metadata for %q = %#v", entry.Name, entry)
 		}
+	}
+	keeperCandidates := 0
+	for _, entry := range result.Entries {
+		if entry.KeeperCandidate {
+			keeperCandidates++
+			if entry.Path != entry.OldestCopy {
+				t.Errorf("keeper candidate %q is not oldest copy %q", entry.Path, entry.OldestCopy)
+			}
+		}
+	}
+	if keeperCandidates != 1 {
+		t.Errorf("keeper candidates = %d, want exactly one", keeperCandidates)
 	}
 }
 

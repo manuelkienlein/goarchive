@@ -5,6 +5,7 @@ import (
 	"encoding/csv"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -32,7 +33,7 @@ func TestInventoryCommandWritesFilteredCSV(t *testing.T) {
 	var stdout, stderr bytes.Buffer
 	command := NewRootCmd(&stdout, &stderr)
 	command.SetArgs([]string{
-		"inventory", root,
+		"inventory", "create", root,
 		"--type", "png",
 		"--min-size", "10B",
 		"--duplicates",
@@ -59,9 +60,18 @@ func TestInventoryCommandWritesFilteredCSV(t *testing.T) {
 		t.Fatalf("CSV records = %d, want header plus two files: %#v", len(records), records)
 	}
 	columns := csvColumns(records[0])
+	wantHeader := "path,directory,name,extension,size_bytes,size_human,type,format,media_type,checksum_algorithm,checksum,duplicate,duplicate_copies,modified_at,mode"
+	if got := strings.Join(records[0], ","); got != wantHeader {
+		t.Errorf("default CSV header = %q, want unchanged header %q", got, wantHeader)
+	}
 	for _, name := range []string{"path", "name", "size_bytes", "type", "format", "media_type", "checksum", "duplicate", "duplicate_copies"} {
 		if _, exists := columns[name]; !exists {
 			t.Errorf("CSV header lacks %q: %#v", name, records[0])
+		}
+	}
+	for _, name := range []string{"duplicate_group", "duplicate_wasted_bytes", "oldest_copy", "newest_copy", "keeper_candidate"} {
+		if _, exists := columns[name]; exists {
+			t.Errorf("default CSV unexpectedly contains opt-in column %q: %#v", name, records[0])
 		}
 	}
 	for _, record := range records[1:] {
@@ -77,6 +87,45 @@ func TestInventoryCommandWritesFilteredCSV(t *testing.T) {
 	}
 }
 
+func TestInventoryCommandCanAddDuplicateDetails(t *testing.T) {
+	root := t.TempDir()
+	payload := []byte("duplicate payload")
+	for _, name := range []string{"a.txt", "b.txt"} {
+		if err := os.WriteFile(filepath.Join(root, name), payload, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	var stdout bytes.Buffer
+	command := NewRootCmd(&stdout, &bytes.Buffer{})
+	command.SetArgs([]string{"inventory", "create", root, "--duplicate-details", "--output", "-"})
+	if err := command.Execute(); err != nil {
+		t.Fatal(err)
+	}
+	records, err := csv.NewReader(strings.NewReader(stdout.String())).ReadAll()
+	if err != nil {
+		t.Fatal(err)
+	}
+	columns := csvColumns(records[0])
+	for _, name := range []string{"duplicate_group", "duplicate_wasted_bytes", "oldest_copy", "newest_copy", "keeper_candidate"} {
+		if _, exists := columns[name]; !exists {
+			t.Fatalf("detailed CSV lacks %q: %#v", name, records[0])
+		}
+	}
+	keeperCandidates := 0
+	for _, record := range records[1:] {
+		if record[columns["duplicate_group"]] == "" || record[columns["duplicate_wasted_bytes"]] != strconv.Itoa(len(payload)) {
+			t.Errorf("duplicate details = %#v", record)
+		}
+		if record[columns["keeper_candidate"]] == "true" {
+			keeperCandidates++
+		}
+	}
+	if keeperCandidates != 1 {
+		t.Errorf("keeper candidates = %d, want one", keeperCandidates)
+	}
+}
+
 func TestInventoryCommandDoesNotReplaceOutputWithoutForce(t *testing.T) {
 	root := t.TempDir()
 	if err := os.WriteFile(filepath.Join(root, "source.txt"), []byte("source"), 0o600); err != nil {
@@ -88,7 +137,7 @@ func TestInventoryCommandDoesNotReplaceOutputWithoutForce(t *testing.T) {
 	}
 
 	command := NewRootCmd(&bytes.Buffer{}, &bytes.Buffer{})
-	command.SetArgs([]string{"inventory", root, "--output", output})
+	command.SetArgs([]string{"inventory", "create", root, "--output", output})
 	err := command.Execute()
 	if err == nil || !strings.Contains(err.Error(), "--force") {
 		t.Fatalf("Execute() error = %v, want --force hint", err)
@@ -110,7 +159,7 @@ func TestInventoryCommandCanWriteCSVToStdout(t *testing.T) {
 
 	var stdout, stderr bytes.Buffer
 	command := NewRootCmd(&stdout, &stderr)
-	command.SetArgs([]string{"inventory", root, "--output", "-"})
+	command.SetArgs([]string{"inventory", "create", root, "--output", "-"})
 	if err := command.Execute(); err != nil {
 		t.Fatal(err)
 	}
@@ -150,7 +199,7 @@ func TestInventoryCommandCanIgnoreHiddenEntries(t *testing.T) {
 
 	var stdout bytes.Buffer
 	command := NewRootCmd(&stdout, &bytes.Buffer{})
-	command.SetArgs([]string{"inventory", root, "--ignore-hidden", "--output", "-"})
+	command.SetArgs([]string{"inventory", "create", root, "--ignore-hidden", "--output", "-"})
 	if err := command.Execute(); err != nil {
 		t.Fatal(err)
 	}
@@ -185,7 +234,7 @@ func TestInventoryCommandSupportsIncludeExcludeAndDirectoryFilters(t *testing.T)
 	var stdout bytes.Buffer
 	command := NewRootCmd(&stdout, &bytes.Buffer{})
 	command.SetArgs([]string{
-		"inventory", root,
+		"inventory", "create", root,
 		"--include-type", "image",
 		"--exclude-type", "jpeg",
 		"--exclude-dir", "vendor",
@@ -226,7 +275,7 @@ func TestInventoryCommandSupportsPathNameAndIgnoreFilters(t *testing.T) {
 	var stdout bytes.Buffer
 	command := NewRootCmd(&stdout, &bytes.Buffer{})
 	command.SetArgs([]string{
-		"inventory", root,
+		"inventory", "create", root,
 		"--include-path", "photos/**",
 		"--exclude-name", "*.tmp",
 		"--ignore-file", ignoreFile,
@@ -246,7 +295,7 @@ func TestInventoryCommandSupportsPathNameAndIgnoreFilters(t *testing.T) {
 
 func TestInventoryCommandNoLongerExposesRespectGitIgnoreFlag(t *testing.T) {
 	command := NewRootCmd(&bytes.Buffer{}, &bytes.Buffer{})
-	command.SetArgs([]string{"inventory", t.TempDir(), "--respect-gitignore", "--output", "-"})
+	command.SetArgs([]string{"inventory", "create", t.TempDir(), "--respect-gitignore", "--output", "-"})
 	if err := command.Execute(); err == nil || !strings.Contains(err.Error(), "unknown flag") {
 		t.Fatalf("Execute() error = %v, want removed-flag error", err)
 	}
@@ -266,7 +315,7 @@ func TestInventoryCommandCanSkipErrorsAndWriteErrorCSV(t *testing.T) {
 	var stdout, stderr bytes.Buffer
 	command := NewRootCmd(&stdout, &stderr)
 	command.SetArgs([]string{
-		"inventory", root,
+		"inventory", "create", root,
 		"--follow-symlinks",
 		"--on-error", "skip",
 		"--error-output", errorOutput,
@@ -306,9 +355,9 @@ func TestInventoryCommandCanSkipErrorsAndWriteErrorCSV(t *testing.T) {
 
 func TestInventoryCommandRejectsInvalidErrorOptions(t *testing.T) {
 	for name, arguments := range map[string][]string{
-		"mode":          {"inventory", t.TempDir(), "--on-error", "continue", "--output", "-"},
-		"report mode":   {"inventory", t.TempDir(), "--error-output", filepath.Join(t.TempDir(), "errors.csv"), "--output", "-"},
-		"report stdout": {"inventory", t.TempDir(), "--on-error", "skip", "--error-output", "-", "--output", "-"},
+		"mode":          {"inventory", "create", t.TempDir(), "--on-error", "continue", "--output", "-"},
+		"report mode":   {"inventory", "create", t.TempDir(), "--error-output", filepath.Join(t.TempDir(), "errors.csv"), "--output", "-"},
+		"report stdout": {"inventory", "create", t.TempDir(), "--on-error", "skip", "--error-output", "-", "--output", "-"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			command := NewRootCmd(&bytes.Buffer{}, &bytes.Buffer{})

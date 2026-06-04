@@ -115,15 +115,28 @@ func (*Service) Inventory(ctx context.Context, request app.InventoryRequest) (ap
 	hashTracker.Done()
 	inventoryTracker.Done()
 
-	copiesByChecksum := make(map[string]int, len(entries))
+	groupsByChecksum := make(map[string]*inventoryDuplicateGroup, len(entries))
 	for _, entry := range entries {
-		copiesByChecksum[entry.Checksum]++
+		group := groupsByChecksum[entry.Checksum]
+		if group == nil {
+			group = &inventoryDuplicateGroup{Size: entry.Size}
+			groupsByChecksum[entry.Checksum] = group
+		}
+		group.add(entry)
 	}
 
 	result.Entries = make([]app.InventoryEntry, 0, len(entries))
 	for _, entry := range entries {
-		entry.DuplicateCopies = copiesByChecksum[entry.Checksum]
+		group := groupsByChecksum[entry.Checksum]
+		entry.DuplicateCopies = group.Copies
 		entry.Duplicate = entry.DuplicateCopies > 1
+		if entry.Duplicate {
+			entry.DuplicateGroup = "sha256:" + entry.Checksum
+			entry.DuplicateWastedBytes = int64(group.Copies-1) * group.Size
+			entry.OldestCopy = group.OldestPath
+			entry.NewestCopy = group.NewestPath
+			entry.KeeperCandidate = entry.Path == group.OldestPath
+		}
 		if !matchesInventoryFilter(entry, request.Filter) {
 			continue
 		}
@@ -134,6 +147,29 @@ func (*Service) Inventory(ctx context.Context, request app.InventoryRequest) (ap
 		return result.Entries[i].Path < result.Entries[j].Path
 	})
 	return result, nil
+}
+
+type inventoryDuplicateGroup struct {
+	Copies         int
+	Size           int64
+	OldestPath     string
+	OldestModified string
+	NewestPath     string
+	NewestModified string
+}
+
+func (group *inventoryDuplicateGroup) add(entry app.InventoryEntry) {
+	group.Copies++
+	if group.OldestPath == "" || entry.ModifiedAt < group.OldestModified ||
+		entry.ModifiedAt == group.OldestModified && entry.Path < group.OldestPath {
+		group.OldestPath = entry.Path
+		group.OldestModified = entry.ModifiedAt
+	}
+	if group.NewestPath == "" || entry.ModifiedAt > group.NewestModified ||
+		entry.ModifiedAt == group.NewestModified && entry.Path > group.NewestPath {
+		group.NewestPath = entry.Path
+		group.NewestModified = entry.ModifiedAt
+	}
 }
 
 func hiddenEntry(_ string, info os.FileInfo) bool {
