@@ -2,15 +2,23 @@ package cmd
 
 import (
 	"fmt"
+	"sort"
 	"strings"
 	"text/tabwriter"
 
 	"GoArchive/internal/app"
+	appconfig "GoArchive/internal/config"
 
 	"github.com/spf13/cobra"
 )
 
-func newModernizeCmd(service app.ModernizationService, ui *uiOptions) *cobra.Command {
+type modernizePolicyFlags struct {
+	file  string
+	name  string
+	rules []string
+}
+
+func newModernizeCmd(service app.ModernizationService, currentConfig func() appconfig.Config, ui *uiOptions) *cobra.Command {
 	command := &cobra.Command{
 		Use:   "modernize",
 		Short: "Analyze and migrate legacy file formats",
@@ -18,14 +26,15 @@ func newModernizeCmd(service app.ModernizationService, ui *uiOptions) *cobra.Com
 			"The compatible profile favors broadly playable, smaller media; use archive for decoded-lossless preservation masters.",
 	}
 	command.AddCommand(
-		newModernizeScanCmd(service, ui),
-		newModernizeRunCmd(service, ui),
+		newModernizeScanCmd(service, currentConfig, ui),
+		newModernizeRunCmd(service, currentConfig, ui),
 	)
 	return command
 }
 
-func newModernizeScanCmd(service app.ModernizationService, ui *uiOptions) *cobra.Command {
+func newModernizeScanCmd(service app.ModernizationService, currentConfig func() appconfig.Config, ui *uiOptions) *cobra.Command {
 	request := app.ModernizeRequest{Profile: "compatible"}
+	var policyFlags modernizePolicyFlags
 	command := &cobra.Command{
 		Use:     "scan <path>...",
 		Aliases: []string{"plan"},
@@ -35,21 +44,32 @@ func newModernizeScanCmd(service app.ModernizationService, ui *uiOptions) *cobra
 			if err := validateModernizeCompressionFlag(cmd, request.CompressionLevel); err != nil {
 				return err
 			}
+			effective, err := resolveModernizeRequest(cmd, request, policyFlags, currentConfig())
+			if err != nil {
+				return err
+			}
 			if service == nil {
 				return pendingFeature("modernize scan")
 			}
-			request.Paths = paths
+			effective.Paths = paths
 			progressRun := startProgress(cmd, ui)
 			defer progressRun.Stop()
-			request.Progress = progressRun.Reporter()
-			plan, err := service.Plan(progressRun.Context(), request)
+			effective.Progress = progressRun.Reporter()
+			plan, err := service.Plan(progressRun.Context(), effective)
 			progressRun.Stop()
 			if err != nil {
 				return fmt.Errorf("scan modernization candidates: %w", err)
 			}
 			if _, err := fmt.Fprintf(
 				cmd.OutOrStdout(),
-				"scanned: %d files, %s\ncandidates: %d files, %s\nready: %d\nunavailable: %d\ncurrent: %d\nunknown: %d\nexcluded: %d\n",
+				"policy: %s; profile: %s; compression: %d; video: %s/%s; rules: %d; exclusions: %d\nscanned: %d files, %s\ncandidates: %d files, %s\nready: %d\nunavailable: %d\ncurrent: %d\nunknown: %d\nexcluded: %d\n",
+				displayModernizePolicyName(plan.Policy.Name),
+				plan.Policy.Profile,
+				plan.Policy.CompressionLevel,
+				plan.Policy.VideoCodec,
+				plan.Policy.VideoContainer,
+				len(plan.Policy.Rules),
+				len(plan.Policy.ExcludeFormats),
 				plan.ScannedFiles,
 				humanBytes(plan.ScannedBytes),
 				plan.Candidates,
@@ -111,17 +131,18 @@ func newModernizeScanCmd(service app.ModernizationService, ui *uiOptions) *cobra
 			return nil
 		},
 	}
-	addModernizeAnalysisFlags(command, &request)
+	addModernizeAnalysisFlags(command, &request, &policyFlags)
 	return command
 }
 
-func newModernizeRunCmd(service app.ModernizationService, ui *uiOptions) *cobra.Command {
+func newModernizeRunCmd(service app.ModernizationService, currentConfig func() appconfig.Config, ui *uiOptions) *cobra.Command {
 	request := app.ModernizeRequest{
 		Profile:     "compatible",
 		Mode:        "directory",
 		Suffix:      "_archive",
 		ToolVersion: Version,
 	}
+	var policyFlags modernizePolicyFlags
 	command := &cobra.Command{
 		Use:   "run <path>...",
 		Short: "Convert candidates and publish only after validation",
@@ -130,14 +151,18 @@ func newModernizeRunCmd(service app.ModernizationService, ui *uiOptions) *cobra.
 			if err := validateModernizeCompressionFlag(cmd, request.CompressionLevel); err != nil {
 				return err
 			}
+			effective, err := resolveModernizeRequest(cmd, request, policyFlags, currentConfig())
+			if err != nil {
+				return err
+			}
 			if service == nil {
 				return pendingFeature("modernize run")
 			}
-			request.Paths = paths
+			effective.Paths = paths
 			progressRun := startProgress(cmd, ui)
 			defer progressRun.Stop()
-			request.Progress = progressRun.Reporter()
-			result, err := service.Execute(progressRun.Context(), request)
+			effective.Progress = progressRun.Reporter()
+			result, err := service.Execute(progressRun.Context(), effective)
 			progressRun.Stop()
 			if err != nil {
 				return fmt.Errorf("run modernization: %w", err)
@@ -160,7 +185,7 @@ func newModernizeRunCmd(service app.ModernizationService, ui *uiOptions) *cobra.
 			return err
 		},
 	}
-	addModernizeAnalysisFlags(command, &request)
+	addModernizeAnalysisFlags(command, &request, &policyFlags)
 	command.Flags().StringVar(&request.Mode, "mode", "directory", "output mode: directory, suffix, or replace (in-place alias)")
 	command.Flags().StringVar(&request.TargetDir, "target", "", "empty destination directory (required for directory mode)")
 	command.Flags().StringVar(&request.Suffix, "suffix", "_archive", "filename suffix used by suffix mode")
@@ -169,9 +194,11 @@ func newModernizeRunCmd(service app.ModernizationService, ui *uiOptions) *cobra.
 	return command
 }
 
-func addModernizeAnalysisFlags(command *cobra.Command, request *app.ModernizeRequest) {
-	command.Flags().StringVar(&request.Profile, "profile", "compatible", "conversion profile: compatible, archive, balanced, or compact")
-	command.Flags().StringSliceVar(&request.Rules, "rule", nil, "override a conversion rule (repeatable source=target, e.g. wav=m4a)")
+func addModernizeAnalysisFlags(command *cobra.Command, request *app.ModernizeRequest, policy *modernizePolicyFlags) {
+	command.Flags().StringVar(&request.Profile, "profile", "compatible", "built-in base profile: compatible, archive, balanced, or compact")
+	command.Flags().StringVar(&policy.name, "policy", "", "named custom policy from the active config or policy file")
+	command.Flags().StringVar(&policy.file, "policy-file", "", "versioned YAML policy catalog (replaces the config catalog)")
+	command.Flags().StringArrayVar(&policy.rules, "rule", nil, "override a conversion rule (repeatable source=target, e.g. wav=m4a)")
 	command.Flags().StringSliceVar(&request.ExcludeFormats, "exclude-format", nil, "exclude a detected format (repeatable, e.g. pdf)")
 	command.Flags().StringVar(&request.PDFICCProfile, "pdfa-icc-profile", "", "sRGB ICC profile used for PDF/A output")
 	command.Flags().BoolVar(&request.StrictPDFA, "strict-pdfa", false, "require formal PDF/A-2b validation with veraPDF")
@@ -179,6 +206,134 @@ func addModernizeAnalysisFlags(command *cobra.Command, request *app.ModernizeReq
 	command.Flags().StringVar(&request.VideoCodec, "video-codec", "", "override video codec: h264, hevc, av1, or ffv1")
 	command.Flags().StringVar(&request.VideoContainer, "video-container", "", "override video container: mp4, webm, or mkv")
 	command.Flags().BoolVar(&request.FollowSymlinks, "follow-symlinks", false, "follow symbolic links")
+}
+
+func resolveModernizeRequest(
+	command *cobra.Command,
+	request app.ModernizeRequest,
+	flags modernizePolicyFlags,
+	configuration appconfig.Config,
+) (app.ModernizeRequest, error) {
+	catalog := configuration.ResolveModernizePolicies()
+	policyFileSelected := strings.TrimSpace(flags.file) != ""
+	if policyFileSelected {
+		loaded, _, err := appconfig.LoadModernizePolicyFile(flags.file)
+		if err != nil {
+			return app.ModernizeRequest{}, err
+		}
+		catalog = loaded
+	}
+	policyName := strings.TrimSpace(flags.name)
+	if policyName == "" {
+		policyName = catalog.DefaultPolicy
+	}
+	if policyFileSelected && policyName == "" {
+		return app.ModernizeRequest{}, fmt.Errorf("policy file has no default_policy; select one with --policy")
+	}
+	var policy appconfig.ModernizePolicyConfig
+	if policyName != "" {
+		var found bool
+		policy, found = catalog.Policies[policyName]
+		if !found {
+			return app.ModernizeRequest{}, unknownModernizePolicyError(policyName, catalog.Policies)
+		}
+		request.PolicyName = policyName
+	}
+
+	if !command.Flags().Changed("profile") && policy.Extends != "" {
+		request.Profile = policy.Extends
+	}
+	if !command.Flags().Changed("compression-level") && policy.CompressionLevel != nil {
+		request.CompressionLevel = *policy.CompressionLevel
+	}
+	if !command.Flags().Changed("video-codec") && policy.VideoCodec != "" {
+		request.VideoCodec = policy.VideoCodec
+	}
+	if !command.Flags().Changed("video-container") && policy.VideoContainer != "" {
+		request.VideoContainer = policy.VideoContainer
+	}
+	if !command.Flags().Changed("pdfa-icc-profile") && policy.PDFAICCProfile != "" {
+		request.PDFICCProfile = policy.PDFAICCProfile
+	}
+	if !command.Flags().Changed("strict-pdfa") && policy.StrictPDFA != nil {
+		request.StrictPDFA = *policy.StrictPDFA
+	}
+
+	rules, err := normalizeConfiguredRules(policy.Rules)
+	if err != nil {
+		return app.ModernizeRequest{}, err
+	}
+	flagRules, err := parseModernizeRuleFlags(flags.rules)
+	if err != nil {
+		return app.ModernizeRequest{}, err
+	}
+	for source, target := range flagRules {
+		rules[source] = target
+	}
+	request.Rules = rules
+	cliExclusions := append([]string(nil), request.ExcludeFormats...)
+	request.ExcludeFormats = append([]string(nil), policy.ExcludeFormats...)
+	if command.Flags().Changed("exclude-format") {
+		request.ExcludeFormats = append(request.ExcludeFormats, cliExclusions...)
+	}
+	return request, nil
+}
+
+func unknownModernizePolicyError(name string, policies map[string]appconfig.ModernizePolicyConfig) error {
+	names := make([]string, 0, len(policies))
+	for candidate := range policies {
+		names = append(names, candidate)
+	}
+	sort.Strings(names)
+	if len(names) == 0 {
+		return fmt.Errorf("unknown modernization policy %q (no custom policies are configured)", name)
+	}
+	return fmt.Errorf("unknown modernization policy %q (available: %s)", name, strings.Join(names, ", "))
+}
+
+func displayModernizePolicyName(name string) string {
+	if name == "" {
+		return "built-in"
+	}
+	return name
+}
+
+func normalizeConfiguredRules(values map[string]string) (map[string]string, error) {
+	result := make(map[string]string, len(values))
+	keys := make([]string, 0, len(values))
+	for key := range values {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	for _, key := range keys {
+		source := strings.ToLower(strings.TrimPrefix(strings.TrimSpace(key), "."))
+		target := strings.ToLower(strings.TrimSpace(values[key]))
+		if source == "" || target == "" {
+			return nil, fmt.Errorf("invalid configured modernization rule %q=%q", key, values[key])
+		}
+		if _, exists := result[source]; exists {
+			return nil, fmt.Errorf("duplicate configured modernization rule for %q", source)
+		}
+		result[source] = target
+	}
+	return result, nil
+}
+
+func parseModernizeRuleFlags(values []string) (map[string]string, error) {
+	result := make(map[string]string, len(values))
+	for _, value := range values {
+		source, target, found := strings.Cut(value, "=")
+		source = strings.ToLower(strings.TrimPrefix(strings.TrimSpace(source), "."))
+		target = strings.ToLower(strings.TrimSpace(target))
+		if !found || source == "" || target == "" {
+			return nil, fmt.Errorf("invalid modernization rule %q (expected source=target, for example wav=flac)", value)
+		}
+		if _, duplicate := result[source]; duplicate {
+			return nil, fmt.Errorf("duplicate --rule for %q", source)
+		}
+		result[source] = target
+	}
+	return result, nil
 }
 
 func validateModernizeCompressionFlag(command *cobra.Command, level int) error {

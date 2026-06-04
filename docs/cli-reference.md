@@ -378,7 +378,9 @@ read-only. `modernize plan` ist ein Alias.
 
 | Option | Standard | Bedeutung |
 | --- | --- | --- |
-| `--profile <name>` | `compatible` | `compatible`, `archive`, `balanced` oder `compact` |
+| `--profile <name>` | `compatible` oder Policy-`extends` | Eingebautes Basisprofil `compatible`, `archive`, `balanced` oder `compact` |
+| `--policy <name>` | `default_policy` oder keine Custom-Policy | Benannte Policy aus dem aktiven Katalog auswählen |
+| `--policy-file <datei>` | Katalog der Hauptconfig | Streng validierter Policy-Katalog mit `schema_version: 1`; ersetzt den Config-Katalog |
 | `--compression-level <1..9>` | `5` | Stärke für H.264/HEVC/AV1 und bei `compact` für WebP; explizit gesetzt erzwingt der Level eine Video-Neukodierung |
 | `--video-codec <codec>` | Profildefault | Videoziel `h264`, `hevc`, `av1` oder `ffv1` |
 | `--video-container <format>` | Profildefault | Videocontainer `mp4`, `webm` oder `mkv` |
@@ -402,7 +404,9 @@ Validierungsschritte.
 | `--suffix <text>` | `_archive` | Namenszusatz im `suffix`-Modus |
 | `--report <pfad>` | modusabhängig | Expliziter Pfad für den Provenance-Bericht |
 | `--yes` | `false` | Quellersetzung im `replace`-Modus bestätigen |
-| `--profile <name>` | `compatible` | `compatible`, `archive`, `balanced` oder `compact` |
+| `--profile <name>` | `compatible` oder Policy-`extends` | Eingebautes Basisprofil `compatible`, `archive`, `balanced` oder `compact` |
+| `--policy <name>` | `default_policy` oder keine Custom-Policy | Benannte Policy aus dem aktiven Katalog auswählen |
+| `--policy-file <datei>` | Katalog der Hauptconfig | Streng validierter Policy-Katalog mit `schema_version: 1`; ersetzt den Config-Katalog |
 | `--compression-level <1..9>` | `5` | Stärke für H.264/HEVC/AV1 und bei `compact` für WebP; explizit gesetzt erzwingt der Level eine Video-Neukodierung |
 | `--video-codec <codec>` | Profildefault | Videoziel `h264`, `hevc`, `av1` oder `ffv1` |
 | `--video-container <format>` | Profildefault | Videocontainer `mp4`, `webm` oder `mkv` |
@@ -411,6 +415,11 @@ Validierungsschritte.
 | `--pdfa-icc-profile <pfad>` | automatische Suche | sRGB-Profil für PDF/A |
 | `--strict-pdfa` | `false` | Formale PDF/A-2b-Prüfung mit veraPDF verlangen |
 | `--follow-symlinks` | `false` | Symlinks beim Scan verfolgen |
+
+Die Policy-Priorität lautet Flags vor `--policy`, `default_policy` und dem mit
+`extends` gewählten eingebauten Profil. `--policy-file` ersetzt zunächst den
+gesamten Katalog der Hauptconfig. Eine Policy darf ausschließlich registrierte
+Converter auswählen; Ausgabemodus und `--yes` bleiben immer Laufparameter.
 
 `directory` spiegelt alle regulären Dateien und modernisiert Kandidaten im
 Zielbaum. `suffix` erzeugt nur modernisierte Kopien neben den Quellen.
@@ -422,8 +431,13 @@ Zielbaum. `suffix` erzeugt nur modernisierte Kopien neben den Quellen.
 
 ### `config`
 
-Zeigt geladene Datei, globale Werte und die konfigurierten Repositories. Das
-ist besonders hilfreich, um Flag- und Umgebungsvariablen-Overrides zu prüfen.
+Zeigt geladene Datei, globale Werte, die Anzahl konfigurierter Repositories und
+eine Zusammenfassung der Modernize-Config mit Anzahl und Name der
+Standardpolicy, Basisprofil, Kompressionslevel sowie Regel- und
+Ausschlussanzahl. Das ist besonders
+hilfreich, um Flag- und Umgebungsvariablen-Overrides zu prüfen. Eine nur per
+`--policy-file` für einen Modernize-Aufruf geladene Policy wird stattdessen von
+`modernize scan` als effektive Policy ausgewiesen.
 
 ### `version`
 

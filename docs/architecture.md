@@ -365,14 +365,25 @@ dargestellt. Damit erzeugt die Fortschrittsanzeige keinen zusätzlichen
 Dateisystem-Pass.
 
 `modernize scan` kombiniert die inhaltsbasierte Formaterkennung mit einer
-profilabhängigen Policy-Registry. Video-Dateien erhalten, sofern verfügbar,
+profilabhängigen Policy-Registry. Davor setzt die CLI die effektive Policy aus
+einem eingebauten Basisprofil, einer über `--policy` oder `default_policy`
+gewählten benannten Custom-Policy und Flag-Overrides zusammen. Die optionale
+`modernize`-Config und eigenständige versionierte Policy-Dateien enthalten
+jeweils einen Katalog mehrerer Policies. Eine Policy-Datei ersetzt den
+Config-Katalog vollständig; Flags gewinnen feldweise, Regeln gewinnen je
+normalisiertem Quellformat. `extends` darf nur auf ein eingebautes Profil
+zeigen, wodurch Auflösung ohne rekursive Vererbung oder Zyklenerkennung möglich
+bleibt. Video-Dateien erhalten, sofern verfügbar,
 zusätzlich eine `ffprobe`-Analyse ihrer Streams. Regeln entscheiden nicht nur
 über eine Endung, sondern über benannte Presets wie `mp4-copy-h264`,
 `mp4-copy-hevc`, `mp4-copy-av1`, `mkv-ffv1`, `mp4-h264`, `mp4-hevc`,
 `mp4-av1`, `webm-av1`,
-`webp-lossy` oder `pdfa-2b`. Die CLI kann sie mit wiederholbaren
-`source=target`-Werten überschreiben; der Parser liegt bewusst im Use Case und
-kann später unverändert von der Konfiguration gespeist werden.
+`webp-lossy` oder `pdfa-2b`. Die Hauptconfig und Policy-Dateien verwenden dafür
+ein Mapping vom inhaltsbasiert erkannten Quellformat auf das Zielpreset;
+wiederholbare `source=target`-Flags überschreiben einzelne Schlüssel.
+Unbekannte Felder in separaten Policies werden vor dem Scan abgelehnt. Freie
+Prozessargumente und Ausgabemodi sind kein Teil des Schemas, sodass eine Policy
+weder beliebige Programme starten noch Originale selbständig ersetzen kann.
 
 Die Videozielauflösung liegt getrennt von Profil und FFmpeg-Adapter. Profile
 liefern nur Defaults; `--video-codec`, `--video-container` und
@@ -413,8 +424,9 @@ Modernisierung ist ein eigener transaktionaler Workflow:
 5. `directory` veröffentlicht einen vollständigen regulären Dateibaum,
    `suffix` nur neue Kandidaten und `replace` ersetzt Quellen über temporäre
    Backups mit Rollback.
-6. `modernization.json` wird zuletzt veröffentlicht; sein Schema 2 erfasst
-   Profil, Modus, Operationen, Konverterparameter und beide SHA-256-Werte.
+6. `modernization.json` wird zuletzt veröffentlicht; sein Schema 3 erfasst die
+   effektive Policy, Profil, Modus, Operationen, Konverterparameter und beide
+   SHA-256-Werte.
 
 „Zukunftssicher“ und „kleiner“ sind nicht immer dasselbe. Beispielsweise sind
 offene, gut dokumentierte Formate für Langzeitarchive oft wichtiger als die

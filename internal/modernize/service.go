@@ -4,8 +4,10 @@ package modernize
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"sort"
 	"strings"
 	"time"
@@ -80,22 +82,34 @@ func (service *Service) scan(ctx context.Context, request app.ModernizeRequest) 
 	if err != nil {
 		return scanResult{}, err
 	}
-	overrides, err := parseRuleOverrides(request.Rules)
+	overrides, err := normalizeRuleOverrides(request.Rules)
 	if err != nil {
 		return scanResult{}, err
 	}
-	excluded := make(map[string]struct{}, len(request.ExcludeFormats))
-	for _, value := range request.ExcludeFormats {
-		value = strings.ToLower(strings.TrimPrefix(strings.TrimSpace(value), "."))
-		if value != "" {
-			excluded[value] = struct{}{}
-		}
+	excluded, excludedFormats, err := normalizeExcludedFormats(request.ExcludeFormats)
+	if err != nil {
+		return scanResult{}, err
 	}
-	registry := defaultConverters(service.runner, request.PDFICCProfile, request.StrictPDFA, compression)
+	pdfICCProfile, err := normalizeExplicitPath(request.PDFICCProfile)
+	if err != nil {
+		return scanResult{}, fmt.Errorf("resolve PDF/A ICC profile: %w", err)
+	}
+	registry := defaultConverters(service.runner, pdfICCProfile, request.StrictPDFA, compression)
 	availabilityCache := make(map[string]converterAvailability)
 	result := scanResult{
 		profile:             profile,
 		recommendationIndex: make(map[string]int),
+	}
+	result.plan.Policy = app.ModernizePolicySummary{
+		Name:             request.PolicyName,
+		Profile:          profile,
+		CompressionLevel: compression.Level,
+		VideoCodec:       video.codec,
+		VideoContainer:   video.container,
+		Rules:            cloneRules(overrides),
+		ExcludeFormats:   excludedFormats,
+		PDFAICCProfile:   pdfICCProfile,
+		StrictPDFA:       request.StrictPDFA,
 	}
 	detectTracker := progress.NewTracker(request.Progress, progress.PhaseDetect, "format and codec analysis", 0)
 	walked, err := inspection.WalkFilesWithProgress(ctx, request.Paths, request.FollowSymlinks, request.Progress, func(path string, info os.FileInfo) error {
@@ -283,14 +297,19 @@ func (result *scanResult) addRecommendation(item analyzedFile) {
 	result.plan.Recommendations = append(result.plan.Recommendations, recommendation)
 }
 
-func parseRuleOverrides(values []string) (map[string]string, error) {
+func normalizeRuleOverrides(values map[string]string) (map[string]string, error) {
 	result := make(map[string]string, len(values))
-	for _, value := range values {
-		source, target, found := strings.Cut(value, "=")
-		source = strings.ToLower(strings.TrimPrefix(strings.TrimSpace(source), "."))
-		target = strings.ToLower(strings.TrimSpace(target))
-		if !found || source == "" || target == "" {
-			return nil, fmt.Errorf("invalid modernization rule %q (expected source=target, for example wav=flac)", value)
+	keys := make([]string, 0, len(values))
+	for source := range values {
+		keys = append(keys, source)
+	}
+	sort.Strings(keys)
+	for _, rawSource := range keys {
+		rawTarget := values[rawSource]
+		source := normalizeFormatName(rawSource)
+		target := strings.ToLower(strings.TrimSpace(rawTarget))
+		if source == "" || target == "" {
+			return nil, fmt.Errorf("invalid modernization rule %q=%q (source and target must not be empty)", rawSource, rawTarget)
 		}
 		if _, duplicate := result[source]; duplicate {
 			return nil, fmt.Errorf("duplicate modernization rule for %q", source)
@@ -298,4 +317,45 @@ func parseRuleOverrides(values []string) (map[string]string, error) {
 		result[source] = target
 	}
 	return result, nil
+}
+
+func normalizeExcludedFormats(values []string) (map[string]struct{}, []string, error) {
+	result := make(map[string]struct{}, len(values))
+	for _, raw := range values {
+		value := normalizeFormatName(raw)
+		if value == "" {
+			return nil, nil, errors.New("excluded format must not be empty")
+		}
+		result[value] = struct{}{}
+	}
+	normalized := make([]string, 0, len(result))
+	for value := range result {
+		normalized = append(normalized, value)
+	}
+	sort.Strings(normalized)
+	return result, normalized, nil
+}
+
+func normalizeFormatName(value string) string {
+	return strings.ToLower(strings.TrimPrefix(strings.TrimSpace(value), "."))
+}
+
+func cloneRules(values map[string]string) map[string]string {
+	result := make(map[string]string, len(values))
+	for source, target := range values {
+		result[source] = target
+	}
+	return result
+}
+
+func normalizeExplicitPath(value string) (string, error) {
+	value = strings.TrimSpace(value)
+	if value == "" {
+		return "", nil
+	}
+	absolute, err := filepath.Abs(value)
+	if err != nil {
+		return "", err
+	}
+	return filepath.Clean(absolute), nil
 }

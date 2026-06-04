@@ -3,6 +3,34 @@ log_level: info
 working_dir: ./.goarchive-work
 default_repository: local-main
 
+# Optional defaults for `modernize scan` and `modernize run`. Command-line
+# flags override these values. Use --policy-file for a separate, portable
+# policy instead of this section.
+modernize:
+  schema_version: 1
+  default_policy: mac-compatible
+  policies:
+    archive-master:
+      extends: archive
+
+    mac-compatible:
+      extends: balanced
+      compression_level: 7
+      video_codec: hevc
+      video_container: mp4
+      rules:
+        wav: flac
+      exclude_formats:
+        - pdf
+      # pdfa_icc_profile: ./profiles/srgb.icc
+      strict_pdfa: false
+
+    maximum-compression:
+      extends: compact
+      compression_level: 9
+      video_codec: av1
+      video_container: mp4
+
 repositories:
   local-main:
     description: Local archive for development and offline backups

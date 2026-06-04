@@ -5,8 +5,8 @@ Wiederherstellen von Dateien. Die Kommandozeile basiert auf
 [Cobra](https://github.com/spf13/cobra), die Konfiguration auf
 [Viper](https://github.com/spf13/viper). Lokale Repositories und S3-Backends
 sind nutzbar; große S3-Objekte werden per wiederaufnehmbarem Multipart-Upload
-übertragen. Die Modernisierung unterstützt als ersten ausführbaren Konverter
-BMP nach PNG.
+übertragen. Der Modernisierungsworkflow konvertiert Bilder, Audio, Video und
+PDF/A anhand sicherer eingebauter Profile oder eigener deklarativer Policies.
 
 ## Dokumentation
 
@@ -49,13 +49,16 @@ go run . inventory create ./photos --output ./inventory.csv
 go run . inventory create ./photos --type png --min-size 10MiB --duplicates --output ./large-duplicate-pngs.csv
 go run . inventory compare ./old.csv ./new.csv --output ./inventory-changes.csv
 go run . modernize scan ./photos ./documents
+go run . modernize scan ./media --policy-file ./modernize-policy.example.yaml
+go run . modernize scan ./media --policy-file ./modernize-policy.example.yaml --policy maximum-compression
 go run . modernize run ./photos --target ./modernized
 go run . modernize run ./media --mode suffix --profile compact --compression-level 7
 go run . modernize run ./videos --mode suffix --video-codec hevc --video-container mp4 --compression-level 7
 go run . modernize run ./documents --mode replace --yes
 ```
 
-Eine Beispielkonfiguration liegt in `.goarchive.example.yaml`. Die Anwendung
+Eine Beispielkonfiguration liegt in `.goarchive.example.yaml`; eine portable
+Modernize-Policy in `modernize-policy.example.yaml`. Die Anwendung
 sucht automatisch nach `.goarchive.yaml` im aktuellen Verzeichnis und im
 betriebssystemspezifischen Benutzer-Konfigurationsverzeichnis unter
 `goarchive/`. Alternativ kann eine Datei explizit angegeben werden:
@@ -172,6 +175,13 @@ H.264-, HEVC- und AV1-Videos sowie die WebP-Bilder von `compact` lassen sich mit
 `--compression-level 1..9` abstufen; Standard ist `5`. Profildefaults können
 gezielt mit `--video-codec` und `--video-container` überschrieben werden, etwa
 als Finder-freundliches `hevc` in `mp4` oder als `av1` in `mp4`.
+Wiederkehrende Vorgaben können als mehrere benannte Policies unter `modernize`
+in `.goarchive.yaml` liegen oder als streng versionierter Katalog über
+`--policy-file` geladen werden. `--policy` wählt beispielsweise zwischen
+`archive-master`, `mac-compatible` und `maximum-compression`. CLI-Flags haben
+Vorrang; eine explizite Policy-Datei ersetzt den persönlichen Config-Katalog.
+Der Provenance-Bericht speichert Policy-Namen und effektiv verwendete Werte mit
+ab.
 
 Details zum Einstieg und zur Bedienung stehen in der
 [Dokumentation](docs/README.md). Das Repository-Layout, Manifest-Schema,

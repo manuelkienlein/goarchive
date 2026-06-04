@@ -35,6 +35,10 @@ func TestConfigCommand(t *testing.T) {
 		"config_file: " + configFile,
 		"log_level: warn",
 		"working_dir: ./work",
+		"modernize_policy: built-in",
+		"modernize_policies: 0",
+		"modernize_profile: compatible",
+		"modernize_compression_level: 5",
 	} {
 		if !strings.Contains(stdout.String(), want) {
 			t.Errorf("output %q does not contain %q", stdout.String(), want)
@@ -483,10 +487,158 @@ func TestModernizeHelpListsProfilesAndManualVideoOptions(t *testing.T) {
 		"higher is smaller and more lossy",
 		"--video-codec",
 		"--video-container",
+		"--policy",
+		"--policy-file",
 	} {
 		if !strings.Contains(stdout.String(), want) {
 			t.Errorf("help output %q does not contain %q", stdout.String(), want)
 		}
+	}
+}
+
+func TestModernizeUsesPolicyFromApplicationConfig(t *testing.T) {
+	configFile := filepath.Join(t.TempDir(), "config.yaml")
+	contents := []byte(`
+modernize:
+  schema_version: 1
+  default_policy: mac-compatible
+  policies:
+    archive-master:
+      extends: archive
+    mac-compatible:
+      extends: balanced
+      compression_level: 7
+      video_codec: hevc
+      video_container: mp4
+      rules:
+        wav: flac
+      exclude_formats: [pdf]
+      strict_pdfa: true
+`)
+	if err := os.WriteFile(configFile, contents, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	service := &fakeModernizationService{}
+	root := NewRootCmdWithServices(&bytes.Buffer{}, &bytes.Buffer{}, app.Services{Modernizer: service})
+	root.SetArgs([]string{"modernize", "scan", "unused", "--config", configFile})
+	if err := root.Execute(); err != nil {
+		t.Fatal(err)
+	}
+	request := service.planRequest
+	if request.PolicyName != "mac-compatible" || request.Profile != "balanced" || request.CompressionLevel != 7 || request.VideoCodec != "hevc" ||
+		request.VideoContainer != "mp4" || !request.StrictPDFA {
+		t.Fatalf("policy request = %#v", request)
+	}
+	if request.Rules["wav"] != "flac" || len(request.Rules) != 1 || len(request.ExcludeFormats) != 1 || request.ExcludeFormats[0] != "pdf" {
+		t.Errorf("policy collections = %#v", request)
+	}
+
+	service = &fakeModernizationService{}
+	root = NewRootCmdWithServices(&bytes.Buffer{}, &bytes.Buffer{}, app.Services{Modernizer: service})
+	root.SetArgs([]string{"modernize", "scan", "unused", "--config", configFile, "--policy", "archive-master"})
+	if err := root.Execute(); err != nil {
+		t.Fatal(err)
+	}
+	if request := service.planRequest; request.PolicyName != "archive-master" || request.Profile != "archive" || request.CompressionLevel != 0 {
+		t.Fatalf("selected archive policy request = %#v", request)
+	}
+}
+
+func TestModernizePolicyFileReplacesConfigAndFlagsOverridePolicy(t *testing.T) {
+	directory := t.TempDir()
+	configFile := filepath.Join(directory, "config.yaml")
+	if err := os.WriteFile(configFile, []byte(`
+modernize:
+  default_policy: config-archive
+  policies:
+    config-archive:
+      extends: archive
+      rules:
+        bmp: png
+      exclude_formats: [pdf]
+      strict_pdfa: true
+`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	policyFile := filepath.Join(directory, "policy.yaml")
+	if err := os.WriteFile(policyFile, []byte(`
+schema_version: 1
+default_policy: file-compact
+policies:
+  file-archive:
+    extends: archive
+  file-compact:
+    extends: compact
+    compression_level: 8
+    video_codec: av1
+    video_container: webm
+    rules:
+      wav: flac
+    exclude_formats: [psd]
+    strict_pdfa: true
+`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	service := &fakeModernizationService{}
+	root := NewRootCmdWithServices(&bytes.Buffer{}, &bytes.Buffer{}, app.Services{Modernizer: service})
+	root.SetArgs([]string{
+		"modernize", "scan", "unused", "--config", configFile, "--policy-file", policyFile, "--policy", "file-compact",
+		"--profile", "balanced", "--compression-level", "7", "--video-codec", "hevc", "--video-container", "mp4",
+		"--rule", "wav=m4a", "--rule", "avi=mp4", "--exclude-format", "jpg", "--strict-pdfa=false",
+	})
+	if err := root.Execute(); err != nil {
+		t.Fatal(err)
+	}
+	request := service.planRequest
+	if request.PolicyName != "file-compact" || request.Profile != "balanced" || request.CompressionLevel != 7 || request.VideoCodec != "hevc" ||
+		request.VideoContainer != "mp4" || request.StrictPDFA {
+		t.Fatalf("overridden request = %#v", request)
+	}
+	if len(request.Rules) != 2 || request.Rules["wav"] != "m4a" || request.Rules["avi"] != "mp4" {
+		t.Errorf("merged rules = %#v", request.Rules)
+	}
+	if len(request.ExcludeFormats) != 2 || request.ExcludeFormats[0] != "psd" || request.ExcludeFormats[1] != "jpg" {
+		t.Errorf("merged exclusions = %#v", request.ExcludeFormats)
+	}
+}
+
+func TestModernizeRejectsInvalidPolicyFileBeforeService(t *testing.T) {
+	policyFile := filepath.Join(t.TempDir(), "policy.yaml")
+	if err := os.WriteFile(policyFile, []byte("schema_version: 1\npolicies:\n  custom:\n    extends: compact\n    video_codecc: hevc\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	service := &fakeModernizationService{}
+	root := NewRootCmdWithServices(&bytes.Buffer{}, &bytes.Buffer{}, app.Services{Modernizer: service})
+	root.SetArgs([]string{"modernize", "scan", "unused", "--policy-file", policyFile})
+	if err := root.Execute(); err == nil || !strings.Contains(err.Error(), "field video_codecc not found") {
+		t.Fatalf("policy error = %v", err)
+	}
+	if service.planCalls != 0 {
+		t.Fatal("modernization service was called for an invalid policy")
+	}
+}
+
+func TestModernizeRejectsUnknownPolicyAndPolicyFileWithoutDefault(t *testing.T) {
+	configFile := filepath.Join(t.TempDir(), "config.yaml")
+	if err := os.WriteFile(configFile, []byte("modernize:\n  policies:\n    known:\n      extends: balanced\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	service := &fakeModernizationService{}
+	root := NewRootCmdWithServices(&bytes.Buffer{}, &bytes.Buffer{}, app.Services{Modernizer: service})
+	root.SetArgs([]string{"modernize", "scan", "unused", "--config", configFile, "--policy", "missing"})
+	if err := root.Execute(); err == nil || !strings.Contains(err.Error(), "available: known") {
+		t.Fatalf("unknown policy error = %v", err)
+	}
+
+	policyFile := filepath.Join(t.TempDir(), "policies.yaml")
+	if err := os.WriteFile(policyFile, []byte("schema_version: 1\npolicies:\n  known:\n    extends: balanced\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	root = NewRootCmdWithServices(&bytes.Buffer{}, &bytes.Buffer{}, app.Services{Modernizer: service})
+	root.SetArgs([]string{"modernize", "scan", "unused", "--policy-file", policyFile})
+	if err := root.Execute(); err == nil || !strings.Contains(err.Error(), "no default_policy") {
+		t.Fatalf("missing default policy error = %v", err)
 	}
 }
 
@@ -595,6 +747,39 @@ func TestVersionCommand(t *testing.T) {
 	if !strings.HasPrefix(stdout.String(), "goarchive dev") {
 		t.Errorf("output = %q, want version prefix", stdout.String())
 	}
+}
+
+type fakeModernizationService struct {
+	planCalls      int
+	planRequest    app.ModernizeRequest
+	executeCalls   int
+	executeRequest app.ModernizeRequest
+}
+
+func (service *fakeModernizationService) Plan(_ context.Context, request app.ModernizeRequest) (app.ModernizePlan, error) {
+	service.planCalls++
+	service.planRequest = request
+	level := request.CompressionLevel
+	if level == 0 {
+		level = 5
+	}
+	return app.ModernizePlan{Policy: app.ModernizePolicySummary{
+		Name:             request.PolicyName,
+		Profile:          request.Profile,
+		CompressionLevel: level,
+		VideoCodec:       request.VideoCodec,
+		VideoContainer:   request.VideoContainer,
+		Rules:            request.Rules,
+		ExcludeFormats:   request.ExcludeFormats,
+		PDFAICCProfile:   request.PDFICCProfile,
+		StrictPDFA:       request.StrictPDFA,
+	}}, nil
+}
+
+func (service *fakeModernizationService) Execute(_ context.Context, request app.ModernizeRequest) (app.ModernizeResult, error) {
+	service.executeCalls++
+	service.executeRequest = request
+	return app.ModernizeResult{}, nil
 }
 
 type fakeArchiveService struct {

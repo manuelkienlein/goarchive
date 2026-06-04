@@ -32,7 +32,7 @@ ergänzt werden können.
 | Archiv prüfen/löschen | Verfügbar | Integritätsprüfung und bestätigte Löschung |
 | Wiederherstellung | Verfügbar | Dateien, Verzeichnisse, Metadaten und Symlinks |
 | S3-Backend | Verfügbar | AWS Credential Chain, S3-kompatible Endpoints, Multipart, Retry und Resume |
-| Modernisierung | Verfügbar | Inhaltsbasierter Scan, Profile, transaktionale Bild-/Audio-/Video- und PDF/A-Konvertierung |
+| Modernisierung | Verfügbar | Inhaltsbasierter Scan, eingebaute und eigene versionierte Policies, transaktionale Bild-/Audio-/Video- und PDF/A-Konvertierung |
 
 ## Wichtige Eigenschaften des aktuellen Formats
 

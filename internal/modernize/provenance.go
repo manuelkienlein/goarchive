@@ -4,7 +4,7 @@ import "time"
 
 const (
 	provenanceFileName      = "modernization.json"
-	provenanceSchemaVersion = 2
+	provenanceSchemaVersion = 3
 )
 
 type provenanceManifest struct {
@@ -12,11 +12,23 @@ type provenanceManifest struct {
 	CreatedAt     time.Time         `json:"created_at"`
 	Tool          provenanceTool    `json:"tool"`
 	Profile       string            `json:"profile"`
+	Policy        provenancePolicy  `json:"policy"`
 	Mode          string            `json:"mode"`
 	KeepOriginals bool              `json:"keep_originals"`
 	Sources       []string          `json:"sources"`
 	Entries       []provenanceEntry `json:"entries"`
 	Statistics    provenanceStats   `json:"statistics"`
+}
+
+type provenancePolicy struct {
+	Name             string            `json:"name,omitempty"`
+	CompressionLevel int               `json:"compression_level"`
+	VideoCodec       string            `json:"video_codec"`
+	VideoContainer   string            `json:"video_container"`
+	Rules            map[string]string `json:"rules,omitempty"`
+	ExcludeFormats   []string          `json:"exclude_formats,omitempty"`
+	PDFAICCProfile   string            `json:"pdfa_icc_profile,omitempty"`
+	StrictPDFA       bool              `json:"strict_pdfa"`
 }
 
 type provenanceTool struct {

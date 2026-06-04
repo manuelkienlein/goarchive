@@ -67,7 +67,7 @@ func TestPlanProfilesAndRulesSelectExplicitTargets(t *testing.T) {
 	}
 	plan, err = service.Plan(context.Background(), app.ModernizeRequest{
 		Paths: []string{directory},
-		Rules: []string{"wav=flac"},
+		Rules: map[string]string{"wav": "flac"},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -77,7 +77,7 @@ func TestPlanProfilesAndRulesSelectExplicitTargets(t *testing.T) {
 	}
 	_, err = service.Plan(context.Background(), app.ModernizeRequest{
 		Paths: []string{directory},
-		Rules: []string{"wav=unknown"},
+		Rules: map[string]string{"wav": "unknown"},
 	})
 	if err == nil || !strings.Contains(err.Error(), "no registered converter") {
 		t.Fatalf("unknown rule error = %v", err)
@@ -266,6 +266,7 @@ func TestExecuteDirectoryCreatesValidatedMirrorAndProvenance(t *testing.T) {
 
 	result, err := service.Execute(context.Background(), app.ModernizeRequest{
 		Paths:       []string{source},
+		PolicyName:  "test-policy",
 		Mode:        ModeDirectory,
 		TargetDir:   target,
 		ToolVersion: "test-version",
@@ -305,8 +306,14 @@ func TestExecuteDirectoryCreatesValidatedMirrorAndProvenance(t *testing.T) {
 	if err := json.Unmarshal(manifestBytes, &manifest); err != nil {
 		t.Fatal(err)
 	}
-	if manifest.SchemaVersion != 2 || manifest.Profile != ProfileCompatible || manifest.Mode != ModeDirectory || !manifest.KeepOriginals {
+	if manifest.SchemaVersion != 3 || manifest.Profile != ProfileCompatible || manifest.Mode != ModeDirectory || !manifest.KeepOriginals {
 		t.Errorf("manifest = %#v", manifest)
+	}
+	if manifest.Policy.CompressionLevel != 5 || manifest.Policy.VideoCodec != VideoCodecH264 || manifest.Policy.VideoContainer != VideoContainerMP4 {
+		t.Errorf("manifest policy = %#v", manifest.Policy)
+	}
+	if manifest.Policy.Name != "test-policy" {
+		t.Errorf("manifest policy name = %q", manifest.Policy.Name)
 	}
 	if manifest.Statistics.Converted != 1 || manifest.Statistics.Copied != 1 || len(manifest.Entries) != 2 {
 		t.Errorf("manifest statistics = %#v", manifest.Statistics)

@@ -59,6 +59,119 @@ func TestLoadReturnsDefaultsWithoutConfigFile(t *testing.T) {
 	}
 }
 
+func TestLoadModernizePolicyFromApplicationConfig(t *testing.T) {
+	configDirectory := t.TempDir()
+	configFile := filepath.Join(configDirectory, "config.yaml")
+	contents := []byte(`
+modernize:
+  schema_version: 1
+  default_policy: mac-balanced
+  policies:
+    archive-master:
+      extends: archive
+    mac-balanced:
+      extends: balanced
+      compression_level: 7
+      video_codec: hevc
+      video_container: mp4
+      rules:
+        wav: flac
+      exclude_formats: [pdf, psd]
+      pdfa_icc_profile: ./profiles/srgb.icc
+      strict_pdfa: true
+`)
+	if err := os.WriteFile(configFile, contents, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	cfg, err := Load(configFile, nil)
+	if err != nil {
+		t.Fatalf("Load() error = %v", err)
+	}
+	catalog := cfg.ResolveModernizePolicies()
+	policy := catalog.Policies["mac-balanced"]
+	if catalog.DefaultPolicy != "mac-balanced" || len(catalog.Policies) != 2 || policy.Extends != "balanced" || policy.CompressionLevel == nil || *policy.CompressionLevel != 7 ||
+		policy.VideoCodec != "hevc" || policy.VideoContainer != "mp4" || policy.StrictPDFA == nil || !*policy.StrictPDFA {
+		t.Fatalf("modernize policy = %#v", policy)
+	}
+	if policy.Rules["wav"] != "flac" || len(policy.ExcludeFormats) != 2 {
+		t.Errorf("modernize collections = %#v", policy)
+	}
+	if want := filepath.Join(configDirectory, "profiles", "srgb.icc"); policy.PDFAICCProfile != want {
+		t.Errorf("PDFAICCProfile = %q, want %q", policy.PDFAICCProfile, want)
+	}
+}
+
+func TestLoadModernizePolicyFileIsStrictVersionedAndResolvesPaths(t *testing.T) {
+	directory := t.TempDir()
+	policyFile := filepath.Join(directory, "policy.yaml")
+	contents := []byte(`
+schema_version: 1
+default_policy: maximum-compression
+policies:
+  archive-master:
+    extends: archive
+  maximum-compression:
+    extends: compact
+    compression_level: 8
+    video_codec: av1
+    video_container: mp4
+    rules:
+      wav: flac
+    exclude_formats:
+      - pdf
+    pdfa_icc_profile: ./srgb.icc
+    strict_pdfa: false
+`)
+	if err := os.WriteFile(policyFile, contents, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	catalog, resolved, err := LoadModernizePolicyFile(policyFile)
+	if err != nil {
+		t.Fatalf("LoadModernizePolicyFile() error = %v", err)
+	}
+	policy := catalog.Policies["maximum-compression"]
+	if resolved != policyFile || catalog.DefaultPolicy != "maximum-compression" || len(catalog.Policies) != 2 || policy.CompressionLevel == nil || *policy.CompressionLevel != 8 || policy.StrictPDFA == nil || *policy.StrictPDFA {
+		t.Fatalf("loaded catalog = %#v, path = %q", catalog, resolved)
+	}
+	if want := filepath.Join(directory, "srgb.icc"); policy.PDFAICCProfile != want {
+		t.Errorf("PDFAICCProfile = %q, want %q", policy.PDFAICCProfile, want)
+	}
+
+	for name, invalid := range map[string]string{
+		"missing version":    "policies:\n  custom:\n    extends: compact\n",
+		"unknown field":      "schema_version: 1\npolicies:\n  custom:\n    extends: compact\n    video_codecc: av1\n",
+		"invalid level":      "schema_version: 1\npolicies:\n  custom:\n    extends: compact\n    compression_level: 10\n",
+		"missing extends":    "schema_version: 1\npolicies:\n  custom: {}\n",
+		"invalid video":      "schema_version: 1\npolicies:\n  custom:\n    extends: archive\n    video_container: mp4\n",
+		"custom inheritance": "schema_version: 1\npolicies:\n  base:\n    extends: compatible\n  child:\n    extends: base\n",
+		"missing default":    "schema_version: 1\ndefault_policy: missing\npolicies:\n  custom:\n    extends: compact\n",
+		"reserved name":      "schema_version: 1\npolicies:\n  archive:\n    extends: archive\n",
+		"multiple docs":      "schema_version: 1\npolicies:\n  custom:\n    extends: compact\n---\nschema_version: 1\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "invalid.yaml")
+			if err := os.WriteFile(path, []byte(invalid), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if _, _, err := LoadModernizePolicyFile(path); err == nil {
+				t.Fatal("LoadModernizePolicyFile() accepted invalid policy")
+			}
+		})
+	}
+}
+
+func TestLoadRejectsUnknownApplicationConfigFields(t *testing.T) {
+	configFile := filepath.Join(t.TempDir(), "config.yaml")
+	if err := os.WriteFile(configFile, []byte("modernize:\n  profile: compact\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Load(configFile, nil); err == nil || !strings.Contains(err.Error(), "profile") {
+		t.Fatalf("Load() error = %v, want unknown-field error", err)
+	}
+}
+
 func TestLoadFindsDefaultConfigFile(t *testing.T) {
 	t.Chdir(t.TempDir())
 	t.Setenv("GOARCHIVE_LOG_LEVEL", "")
