@@ -164,7 +164,6 @@ type InventoryRequest struct {
 	ExcludePathPatterns []string
 	ExcludeNames        []string
 	ExcludeDirectories  []string
-	RespectGitIgnore    bool
 	IgnoreFiles         []string
 	ContinueOnError     bool
 	Filter              InventoryFilter

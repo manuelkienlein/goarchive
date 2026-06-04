@@ -198,7 +198,7 @@ func TestInventoryAppliesPathAndNamePatternsBeforeInspection(t *testing.T) {
 	}
 }
 
-func TestInventoryAppliesGitIgnoreFilesWithNestedNegation(t *testing.T) {
+func TestInventoryAppliesExplicitGitIgnoreFilesWithNestedNegation(t *testing.T) {
 	root := t.TempDir()
 	for _, directory := range []string{"build", "nested"} {
 		if err := os.MkdirAll(filepath.Join(root, directory), 0o700); err != nil {
@@ -214,8 +214,11 @@ func TestInventoryAppliesGitIgnoreFilesWithNestedNegation(t *testing.T) {
 	writeTestFile(t, filepath.Join(root, "nested", "drop.tmp"), []byte("drop nested"))
 
 	result, err := New().Inventory(context.Background(), app.InventoryRequest{
-		Paths:            []string{root},
-		RespectGitIgnore: true,
+		Paths: []string{root},
+		IgnoreFiles: []string{
+			filepath.Join(root, ".gitignore"),
+			filepath.Join(root, "nested", ".gitignore"),
+		},
 	})
 	if err != nil {
 		t.Fatalf("Inventory() error = %v", err)
@@ -238,6 +241,20 @@ func TestInventoryAppliesGitIgnoreFilesWithNestedNegation(t *testing.T) {
 		if strings.Contains(joined, excluded) {
 			t.Errorf("inventory %q contains ignored path %q", joined, excluded)
 		}
+	}
+}
+
+func TestInventoryDoesNotLoadGitIgnoreAutomatically(t *testing.T) {
+	root := t.TempDir()
+	writeTestFile(t, filepath.Join(root, ".gitignore"), []byte("ignored.txt\n"))
+	writeTestFile(t, filepath.Join(root, "ignored.txt"), []byte("still cataloged"))
+
+	result, err := New().Inventory(context.Background(), app.InventoryRequest{Paths: []string{root}})
+	if err != nil {
+		t.Fatalf("Inventory() error = %v", err)
+	}
+	if len(result.Entries) != 2 {
+		t.Fatalf("entries = %#v; .gitignore must be opt-in", result.Entries)
 	}
 }
 

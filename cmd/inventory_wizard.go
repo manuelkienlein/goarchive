@@ -92,12 +92,9 @@ func runInventoryWizard(command *cobra.Command, ui *uiOptions, options *inventor
 				Title("Exclude file names (optional)").
 				Description("Comma-separated name globs, for example *.tmp, .DS_Store.").
 				Value(&excludeNameFilter),
-			huh.NewConfirm().
-				Title("Respect .gitignore files?").
-				Value(&options.respectGitIgnore),
 			huh.NewInput().
 				Title("Additional ignore files (optional)").
-				Description("Comma-separated paths to gitignore-style rule files.").
+				Description("Comma-separated paths, for example .gitignore, .archiveignore.").
 				Value(&ignoreFileFilter),
 			huh.NewInput().
 				Title("Minimum size (optional)").
@@ -158,7 +155,7 @@ func runInventoryWizard(command *cobra.Command, ui *uiOptions, options *inventor
 						fallback(strings.TrimSpace(includePathFilter), "all"),
 						fallback(strings.TrimSpace(excludePathFilter), "none"),
 						fallback(strings.TrimSpace(excludeNameFilter), "none"),
-						inventoryIgnoreSummary(options.respectGitIgnore, ignoreFileFilter),
+						inventoryIgnoreSummary(ignoreFileFilter),
 						inventorySizeSummary(options.minimumSize, options.maximumSize),
 						duplicateMode,
 						inventoryTraversalSummary(traversalOptions),
@@ -324,18 +321,11 @@ func inventoryOverwriteNote(path string) string {
 	return ""
 }
 
-func inventoryIgnoreSummary(respectGitIgnore bool, ignoreFiles string) string {
-	var values []string
-	if respectGitIgnore {
-		values = append(values, ".gitignore")
-	}
-	if ignoreFiles = strings.TrimSpace(ignoreFiles); ignoreFiles != "" {
-		values = append(values, ignoreFiles)
-	}
-	if len(values) == 0 {
+func inventoryIgnoreSummary(ignoreFiles string) string {
+	if ignoreFiles = strings.TrimSpace(ignoreFiles); ignoreFiles == "" {
 		return "none"
 	}
-	return strings.Join(values, ", ")
+	return ignoreFiles
 }
 
 func inventoryWizardErrorSummary(mode, output string) string {
