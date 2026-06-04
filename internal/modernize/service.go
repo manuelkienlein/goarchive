@@ -1,89 +1,289 @@
-// Package modernize plans conservative file-format migrations without changing
-// source material. Converter execution remains a separate, explicit workflow.
+// Package modernize analyzes file-format risk and performs explicit,
+// validated migrations into archival or space-efficient target formats.
 package modernize
 
 import (
 	"context"
 	"fmt"
+	"os"
 	"sort"
 	"strings"
 	"time"
 
 	"GoArchive/internal/app"
 	"GoArchive/internal/inspection"
+	"GoArchive/internal/progress"
 )
 
 type Service struct {
-	inspector  app.InspectionService
-	converters converterRegistry
-	now        func() time.Time
+	runner    commandRunner
+	now       func() time.Time
+	publisher provenancePublisher
 }
 
 func New() *Service {
-	return &Service{
-		inspector:  inspection.New(),
-		converters: defaultConverters(),
-		now:        time.Now,
-	}
+	return &Service{runner: osCommandRunner{}, now: time.Now, publisher: publishProvenance}
 }
 
-func NewWithInspector(inspector app.InspectionService) *Service {
-	return &Service{
-		inspector:  inspector,
-		converters: defaultConverters(),
-		now:        time.Now,
-	}
+type analyzedFile struct {
+	path         string
+	info         os.FileInfo
+	detected     inspection.FileFormat
+	videoCodecs  []string
+	audioCodecs  []string
+	policy       policy
+	converter    converter
+	availability converterAvailability
+}
+
+type scannedFile struct {
+	path     string
+	info     os.FileInfo
+	detected inspection.FileFormat
+}
+
+type scanResult struct {
+	profile             string
+	allFiles            []scannedFile
+	files               []analyzedFile
+	walkedDirectories   []string
+	plan                app.ModernizePlan
+	recommendationIndex map[string]int
 }
 
 func (service *Service) Plan(ctx context.Context, request app.ModernizeRequest) (app.ModernizePlan, error) {
-	if service.inspector == nil {
-		return app.ModernizePlan{}, fmt.Errorf("modernization inspector is not configured")
-	}
-	groups, err := service.inspector.Formats(ctx, app.InspectRequest{
-		Paths:          request.Paths,
-		FollowSymlinks: request.FollowSymlinks,
-		Progress:       request.Progress,
-	})
+	result, err := service.scan(ctx, request)
 	if err != nil {
 		return app.ModernizePlan{}, err
 	}
+	return result.plan, nil
+}
 
-	override := strings.ToLower(strings.TrimSpace(request.TargetFormat))
-	plan := app.ModernizePlan{}
-	for _, group := range groups {
-		selected, exists := policyForMediaType(group.MediaType)
-		if !exists {
-			plan.Skipped += group.Files
-			continue
+func (service *Service) scan(ctx context.Context, request app.ModernizeRequest) (scanResult, error) {
+	if service.runner == nil {
+		return scanResult{}, fmt.Errorf("modernization command runner is not configured")
+	}
+	profile, err := normalizeProfile(request.Profile)
+	if err != nil {
+		return scanResult{}, err
+	}
+	compression, err := normalizeCompactCompression(profile, request.CompressionLevel)
+	if err != nil {
+		return scanResult{}, err
+	}
+	overrides, err := parseRuleOverrides(request.Rules)
+	if err != nil {
+		return scanResult{}, err
+	}
+	excluded := make(map[string]struct{}, len(request.ExcludeFormats))
+	for _, value := range request.ExcludeFormats {
+		value = strings.ToLower(strings.TrimPrefix(strings.TrimSpace(value), "."))
+		if value != "" {
+			excluded[value] = struct{}{}
 		}
-		targetFormat := selected.targetFormat
-		safety := selected.safety
-		rationale := selected.rationale
-		if override != "" {
-			targetFormat = override
-			if !strings.EqualFold(override, selected.targetFormat) {
-				safety = SafetyReview
-				rationale = "The user-selected target overrides the tested policy recommendation and requires manual validation. " + rationale
+	}
+	registry := defaultConverters(service.runner, request.PDFICCProfile, request.StrictPDFA, compression)
+	availabilityCache := make(map[string]converterAvailability)
+	result := scanResult{
+		profile:             profile,
+		recommendationIndex: make(map[string]int),
+	}
+	detectTracker := progress.NewTracker(request.Progress, progress.PhaseDetect, "format and codec analysis", 0)
+	walked, err := inspection.WalkFilesWithProgress(ctx, request.Paths, request.FollowSymlinks, request.Progress, func(path string, info os.FileInfo) error {
+		result.plan.ScannedFiles++
+		result.plan.ScannedBytes += info.Size()
+		detectTracker.SetDetail(path)
+		detected, err := inspection.DetectFormat(path)
+		if err != nil {
+			return err
+		}
+		detectTracker.Add(1)
+		result.allFiles = append(result.allFiles, scannedFile{path: path, info: info, detected: detected})
+		if _, found := excluded[strings.ToLower(detected.Format)]; found {
+			result.plan.Excluded++
+			return nil
+		}
+		if normalizedMediaType(detected.MediaType) == "application/pdf" && pdfClaimsPDFA(path) {
+			result.plan.Current++
+			return nil
+		}
+		var videoCodecs, audioCodecs []string
+		if isVideo(normalizedMediaType(detected.MediaType)) {
+			var probed bool
+			videoCodecs, audioCodecs, probed = probeMediaCodecs(ctx, service.runner, path)
+			if probed && len(videoCodecs) == 0 && normalizedMediaType(detected.MediaType) == "video/x-ms-asf" {
+				detected.Format = "wma"
+				detected.MediaType = "audio/x-ms-wma"
 			}
 		}
-		plan.Candidates += group.Files
-		plan.InputBytes += group.Bytes
-		plan.Recommendations = append(plan.Recommendations, app.ModernizeRecommendation{
-			SourceFormat: group.Format,
-			MediaType:    group.MediaType,
-			TargetFormat: targetFormat,
-			Profile:      selected.profile,
-			Safety:       safety,
-			Rationale:    rationale,
-			Files:        group.Files,
-			Bytes:        group.Bytes,
-		})
-	}
-	sort.Slice(plan.Recommendations, func(i, j int) bool {
-		if plan.Recommendations[i].Safety != plan.Recommendations[j].Safety {
-			return plan.Recommendations[i].Safety < plan.Recommendations[j].Safety
+		if _, found := excluded[strings.ToLower(detected.Format)]; found {
+			result.plan.Excluded++
+			return nil
 		}
-		return plan.Recommendations[i].SourceFormat < plan.Recommendations[j].SourceFormat
+		selected, found := policyFor(profile, detected, videoCodecs, audioCodecs)
+		sourceMediaType := normalizedMediaType(detected.MediaType)
+		var selectedConverter converter
+		var registered bool
+		if found {
+			selectedConverter, registered = registry[converterKey{
+				sourceMediaType: sourceMediaType,
+				targetProfile:   selected.targetProfile,
+			}]
+		}
+		if override, overridden := overrides[strings.ToLower(detected.Format)]; overridden {
+			targetProfile := resolveTargetAlias(normalizedMediaType(detected.MediaType), override)
+			selectedConverter, registered = registry[converterKey{
+				sourceMediaType: sourceMediaType,
+				targetProfile:   targetProfile,
+			}]
+			if !registered {
+				return fmt.Errorf("rule %s=%s has no registered converter for media type %s", detected.Format, override, detected.MediaType)
+			}
+			if !found {
+				selected = policy{
+					category:  categoryForMediaType(sourceMediaType),
+					rationale: "An explicit user rule selects a conversion for a format that the active profile otherwise considers current.",
+				}
+			}
+			selected.targetProfile = targetProfile
+			selected.targetFormat = selectedConverter.TargetFormat()
+			selected.safety = SafetyReview
+			selected.rationale = "A user rule overrides the built-in profile. Validate the result for this collection before applying it broadly. " + selected.rationale
+			found = true
+		}
+		selected = describeCompactCompression(profile, selected, compression)
+		if !found {
+			if detected.Format == "unknown" || sourceMediaType == "application/octet-stream" {
+				result.plan.Unknown++
+			} else {
+				result.plan.Current++
+			}
+			return nil
+		}
+
+		availability := converterAvailability{Missing: []string{"no automatic converter"}}
+		if registered {
+			cacheKey := selectedConverter.Name()
+			if cached, exists := availabilityCache[cacheKey]; exists {
+				availability = cached
+			} else {
+				availability = selectedConverter.Availability(ctx)
+				availabilityCache[cacheKey] = availability
+			}
+		}
+		item := analyzedFile{
+			path:         path,
+			info:         info,
+			detected:     detected,
+			videoCodecs:  videoCodecs,
+			audioCodecs:  audioCodecs,
+			policy:       selected,
+			converter:    selectedConverter,
+			availability: availability,
+		}
+		result.files = append(result.files, item)
+		result.plan.Candidates++
+		result.plan.CandidateBytes += info.Size()
+		if availability.Available {
+			result.plan.Ready++
+		} else {
+			result.plan.Unavailable++
+		}
+		result.addRecommendation(item)
+		return nil
 	})
-	return plan, nil
+	if err != nil {
+		return scanResult{}, err
+	}
+	detectTracker.Done()
+	result.walkedDirectories = walked.PhysicalDirectories
+	sort.Slice(result.allFiles, func(i, j int) bool { return result.allFiles[i].path < result.allFiles[j].path })
+	sort.Slice(result.files, func(i, j int) bool { return result.files[i].path < result.files[j].path })
+	sort.Slice(result.plan.Recommendations, func(i, j int) bool {
+		left, right := result.plan.Recommendations[i], result.plan.Recommendations[j]
+		if left.Category != right.Category {
+			return left.Category < right.Category
+		}
+		if left.SourceFormat != right.SourceFormat {
+			return left.SourceFormat < right.SourceFormat
+		}
+		return left.TargetProfile < right.TargetProfile
+	})
+	return result, nil
+}
+
+func categoryForMediaType(mediaType string) string {
+	switch {
+	case strings.HasPrefix(mediaType, "image/"):
+		return "image"
+	case strings.HasPrefix(mediaType, "audio/"):
+		return "audio"
+	case isVideo(mediaType):
+		return "video"
+	case mediaType == "application/pdf" || strings.HasPrefix(mediaType, "text/"):
+		return "document"
+	default:
+		return "file"
+	}
+}
+
+func (result *scanResult) addRecommendation(item analyzedFile) {
+	converterName := "advisory-only"
+	if item.converter != nil {
+		converterName = item.converter.Name()
+	}
+	sourceCodecs := displayMediaCodecs(item.videoCodecs, item.audioCodecs)
+	codecKey := strings.Join(sourceCodecs, ",")
+	key := strings.Join([]string{
+		item.policy.category,
+		item.detected.Format,
+		item.detected.MediaType,
+		codecKey,
+		item.policy.targetProfile,
+		item.policy.safety,
+		converterName,
+		fmt.Sprint(item.availability.Available),
+		strings.Join(item.availability.Missing, ","),
+	}, "\x00")
+	if index, found := result.recommendationIndex[key]; found {
+		recommendation := &result.plan.Recommendations[index]
+		recommendation.Files++
+		recommendation.Bytes += item.info.Size()
+		return
+	}
+	recommendation := app.ModernizeRecommendation{
+		Category:      item.policy.category,
+		SourceFormat:  item.detected.Format,
+		MediaType:     item.detected.MediaType,
+		SourceCodecs:  sourceCodecs,
+		TargetFormat:  item.policy.targetFormat,
+		TargetProfile: item.policy.targetProfile,
+		Profile:       result.profile,
+		Safety:        item.policy.safety,
+		Rationale:     item.policy.rationale,
+		Converter:     converterName,
+		Available:     item.availability.Available,
+		Missing:       append([]string(nil), item.availability.Missing...),
+		Files:         1,
+		Bytes:         item.info.Size(),
+	}
+	result.recommendationIndex[key] = len(result.plan.Recommendations)
+	result.plan.Recommendations = append(result.plan.Recommendations, recommendation)
+}
+
+func parseRuleOverrides(values []string) (map[string]string, error) {
+	result := make(map[string]string, len(values))
+	for _, value := range values {
+		source, target, found := strings.Cut(value, "=")
+		source = strings.ToLower(strings.TrimPrefix(strings.TrimSpace(source), "."))
+		target = strings.ToLower(strings.TrimSpace(target))
+		if !found || source == "" || target == "" {
+			return nil, fmt.Errorf("invalid modernization rule %q (expected source=target, for example wav=flac)", value)
+		}
+		if _, duplicate := result[source]; duplicate {
+			return nil, fmt.Errorf("duplicate modernization rule for %q", source)
+		}
+		result[source] = target
+	}
+	return result, nil
 }

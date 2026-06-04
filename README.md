@@ -48,8 +48,10 @@ go run . inspect formats ./photos
 go run . inventory create ./photos --output ./inventory.csv
 go run . inventory create ./photos --type png --min-size 10MiB --duplicates --output ./large-duplicate-pngs.csv
 go run . inventory compare ./old.csv ./new.csv --output ./inventory-changes.csv
-go run . modernize plan ./photos ./documents
+go run . modernize scan ./photos ./documents
 go run . modernize run ./photos --target ./modernized
+go run . modernize run ./media --mode suffix --profile compact --compression-level 7
+go run . modernize run ./documents --mode replace --yes
 ```
 
 Eine Beispielkonfiguration liegt in `.goarchive.example.yaml`. Die Anwendung
@@ -93,15 +95,15 @@ goarchive
 ├── restore
 ├── inspect stats|formats
 ├── inventory create|compare
-├── modernize plan|run
+├── modernize scan|run
 ├── config
 └── version
 ```
 
 `repository add/remove/default/init/check/list/show/delete`,
 `archive create/list/verify/delete`, `restore`, `config`, `version` sowie
-`inspect stats/formats`, `inventory create/compare`, `modernize plan` und die BMP→PNG-Konvertierung über
-`modernize run` funktionieren bereits.
+`inspect stats/formats`, `inventory create/compare` und der vollständige
+`modernize scan/run`-Workflow funktionieren bereits.
 `repository add` pflegt die YAML-Konfiguration und kann mit `--init` eine neue
 lokale oder S3-Destination direkt initialisieren. `repository default` beziehungsweise
 das Alias `repository use` speichert die Standardauswahl. `repository remove`
@@ -150,13 +152,23 @@ zwei Inventaren eine zentrale, nach Änderungstyp filterbare CSV für neue,
 entfernte, geänderte und verschobene Dateien sowie Änderungen an
 Duplikatgruppen.
 
-`modernize plan` erkennt Legacy-Kandidaten anhand ihres Inhalts und liefert
-konservative Zielprofile mit der Einstufung `lossless-content` oder `review`.
-Die Planung verändert keine Dateien. `modernize run` konvertiert derzeit BMP
-nach PNG in ein separates Ziel, vergleicht die dekodierten Rasterpixel und
-schreibt Prüfsummen sowie Konverterparameter nach `modernization.json`.
-Originale und bestehende Zieldateien werden nicht verändert. Weitere
-Konverter sind noch nicht implementiert.
+`modernize scan` erkennt Legacy-Kandidaten anhand ihres Inhalts, untersucht
+Video-Codecs mit `ffprobe` und weist fehlende Backends oder Encoder aus. Die
+Profile `archive`, `compatible`, `balanced` und `compact` decken verlustfreies
+PNG/FLAC, FFV1, H.264, HEVC, AV1 sowie PDF/A-2b ab. `modernize run` kann einen vollständigen
+Zielbaum erzeugen, `_archive`-Kopien neben den Quellen schreiben oder nach
+`--yes` transaktional ersetzen. Jede Ausgabe wird vor dem Commit dekodiert
+beziehungsweise fachlich validiert; SHA-256, Parameter und Prüfungen landen im
+Provenance-Bericht. Beratende Office-, PSD- und RAR-Regeln werden nicht
+automatisch konvertiert.
+
+`compatible` ist das Standardprofil: moderne H.264-Streams werden verlustfrei
+nach MP4 umverpackt, übrige Legacy-Videos größenorientiert nach H.264/AAC
+transkodiert. HEVC/AAC steht über `--profile balanced` bereit. Das bewusst große
+MKV/FFV1-Ziel gibt es weiterhin über `--profile archive`. PDF/A läuft direkt im CLI-Workflow mit integrierter
+Baseline-Prüfung; `--strict-pdfa` verlangt optional die formale veraPDF-Prüfung.
+`compact` kann AV1-Videos und statische WebP-Bilder mit
+`--compression-level 1..9` abstufen; Standard ist `5`.
 
 Details zum Einstieg und zur Bedienung stehen in der
 [Dokumentation](docs/README.md). Das Repository-Layout, Manifest-Schema,

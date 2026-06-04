@@ -364,18 +364,24 @@ unbekannte Gesamtmengen werden als Spinner mit laufenden Zählern oder Bytes
 dargestellt. Damit erzeugt die Fortschrittsanzeige keinen zusätzlichen
 Dateisystem-Pass.
 
-`modernize plan` verwendet darauf aufbauend eine konservative Policy-Registry.
-Sie empfiehlt sichere inhaltserhaltende Migrationen wie BMP nach PNG und WAV
-nach FLAC getrennt von Fällen, die wegen Metadaten, Layout, Codecs oder
-proprietären Strukturen manuell geprüft werden müssen. Ein vom Benutzer
-abweichend gesetztes Zielformat erhält grundsätzlich die Einstufung `review`.
+`modernize scan` kombiniert die inhaltsbasierte Formaterkennung mit einer
+profilabhängigen Policy-Registry. Video-Dateien erhalten, sofern verfügbar,
+zusätzlich eine `ffprobe`-Analyse ihrer Streams. Regeln entscheiden nicht nur
+über eine Endung, sondern über benannte Presets wie `mp4-copy-h264`,
+`mp4-copy-hevc`, `mkv-ffv1`, `mp4-h264`, `mp4-hevc`, `webm-av1`,
+`webp-lossy` oder `pdfa-2b`. Die CLI kann sie mit wiederholbaren
+`source=target`-Werten überschreiben; der Parser liegt bewusst im Use Case und
+kann später unverändert von der Konfiguration gespeist werden.
 
-`modernize run` nutzt eine getrennte Converter-Registry. Der erste Adapter
-dekodiert BMP intern und schreibt PNG. Vor der Veröffentlichung wird das PNG
-erneut dekodiert und das vollständige RGBA-Raster mit der Quelle verglichen.
-Ausgaben und der abschließend geschriebene Provenance-Bericht werden atomar und
-ohne Überschreiben bestehender Pfade veröffentlicht. Ein fehlgeschlagener Lauf
-räumt die von ihm bereits veröffentlichten Ausgaben wieder auf.
+Die Converter-Registry enthält drei Adapterklassen: interne Go-Adapter für
+BMP/PNG und WebP, isolierte FFmpeg-Prozesse für Bilddekodierung, Audio und Video
+sowie Ghostscript mit integrierter Baseline-Prüfung für PDF/A-2b. veraPDF ist
+eine automatisch genutzte beziehungsweise im Strict-Modus verpflichtende
+zweite Validierungsstufe. Jeder Adapter beschreibt Ziel,
+Parameter, Abhängigkeiten und Validierungsschritte. Die Analyse bleibt auch bei
+fehlenden Programmen vollständig und markiert dann nur die Ausführbarkeit als
+fehlend. Ein Run bricht dagegen vor dem Staging ab, wenn ein für seine
+Kandidaten benötigtes Backend fehlt.
 
 Nach der Modernisierungsinventur sind Kandidaten und Eingabegrößen bekannt.
 Die Konvertierung kann deshalb eine echte bytebasierte Progressbar mit
@@ -387,15 +393,20 @@ gezählt, standardmäßig aber nicht verfolgt. `--follow-symlinks` aktiviert das
 Folgen mit einer Erkennung bereits besuchter Verzeichnisse, damit Zyklen nicht
 endlos traversiert werden.
 
-Modernisierung ist ein eigener Workflow und verändert niemals still das
-Quellmaterial:
+Modernisierung ist ein eigener transaktionaler Workflow:
 
-1. `modernize plan` erkennt Kandidaten und schlägt ein Zielprofil vor.
-2. Konverter werden über eine Registry pro Format eingebunden.
-3. `modernize run` schreibt standardmäßig in ein separates Zielverzeichnis.
-4. Original-Prüfsumme, Konverter, Version, Parameter und Ergebnis-Prüfsumme
-   werden als Provenance festgehalten.
-5. Verlustbehaftete Konvertierung braucht später eine explizite Policy.
+1. `modernize scan` erkennt Kandidaten, Codecs, Risiko und Backend-Readiness.
+2. `modernize run` löst alle Quell- und Zielpfade auf und lehnt Kollisionen,
+   Überlappungen sowie vorhandene Ziele vor dem Schreiben ab.
+3. Sämtliche Kopien und Konvertierungen werden zunächst neben ihrem Ziel
+   gestaged, gehasht und formatabhängig validiert.
+4. Vor dem Commit werden alle Quellen erneut gegen ihre erfasste Prüfsumme
+   geprüft.
+5. `directory` veröffentlicht einen vollständigen regulären Dateibaum,
+   `suffix` nur neue Kandidaten und `replace` ersetzt Quellen über temporäre
+   Backups mit Rollback.
+6. `modernization.json` wird zuletzt veröffentlicht; sein Schema 2 erfasst
+   Profil, Modus, Operationen, Konverterparameter und beide SHA-256-Werte.
 
 „Zukunftssicher“ und „kleiner“ sind nicht immer dasselbe. Beispielsweise sind
 offene, gut dokumentierte Formate für Langzeitarchive oft wichtiger als die
@@ -411,6 +422,8 @@ liefern, statt pauschal jedes Legacy-Format zu ersetzen.
 5. ~~Integrationstests für Abbruch, beschädigte Parts und Path Traversal ergänzen.~~
 6. ~~S3-Adapter mit Multipart-Upload, Retry und Resume hinzufügen.~~
 7. ~~Formaterkennung und erstes read-only Policy-System ausbauen.~~
-8. ~~Ersten verlustfreien Bildkonverter BMP→PNG anbinden.~~ Weitere Bild- und
-   Dokument-Konverter ergänzen; Video später über einen isolierten
-   FFmpeg-Adapter.
+8. ~~Verlustfreie Bildkonvertierung, isolierte FFmpeg-Medienadapter,
+   PDF/A-2b mit externer Konformitätsprüfung und drei sichere Ausgabemodi
+   implementieren.~~
+9. Anwendungsspezifische Office-Konverter mit Dokumentvergleich ergänzen, bevor
+   DOC/XLS/PPT oder PSD automatisch freigeschaltet werden.
