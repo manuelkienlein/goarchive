@@ -544,6 +544,164 @@ modernize:
 	}
 }
 
+func TestModernizePolicyListAndShow(t *testing.T) {
+	configFile := filepath.Join(t.TempDir(), "config.yaml")
+	contents := []byte(`
+modernize:
+  schema_version: 1
+  default_policy: mac-compact
+  policies:
+    preservation-master:
+      extends: archive
+    mac-compact:
+      extends: compact
+      compression_level: 7
+      video_codec: hevc
+      video_container: mp4
+      rules:
+        wav: flac
+        avi: mp4-hevc
+      exclude_formats: [pdf]
+      strict_pdfa: true
+`)
+	if err := os.WriteFile(configFile, contents, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	var listOut, listErr bytes.Buffer
+	root := NewRootCmd(&listOut, &listErr)
+	root.SetArgs([]string{"modernize", "policy", "list", "--config", configFile})
+	if err := root.Execute(); err != nil {
+		t.Fatalf("modernize policy list error = %v; stderr = %q", err, listErr.String())
+	}
+	output := listOut.String()
+	for _, want := range []string{
+		"NAME",
+		"DEFAULT",
+		"COMPRESSION",
+		"mac-compact",
+		"hevc/mp4",
+		"preservation-master",
+		"ffv1/mkv",
+	} {
+		if !strings.Contains(output, want) {
+			t.Errorf("list output %q does not contain %q", output, want)
+		}
+	}
+	if strings.Index(output, "mac-compact") > strings.Index(output, "preservation-master") {
+		t.Errorf("policy list is not sorted: %q", output)
+	}
+	macLine := ""
+	for _, line := range strings.Split(output, "\n") {
+		if strings.HasPrefix(line, "mac-compact") {
+			macLine = line
+			break
+		}
+	}
+	if fields := strings.Fields(macLine); len(fields) != 8 || fields[1] != "*" || fields[2] != "compact" || fields[3] != "7" || fields[4] != "hevc/mp4" || fields[5] != "2" || fields[6] != "1" || fields[7] != "true" {
+		t.Errorf("mac-compact row = %q", macLine)
+	}
+
+	var showOut, showErr bytes.Buffer
+	root = NewRootCmd(&showOut, &showErr)
+	root.SetArgs([]string{"modernize", "policy", "show", "mac-compact", "--config", configFile})
+	if err := root.Execute(); err != nil {
+		t.Fatalf("modernize policy show error = %v; stderr = %q", err, showErr.String())
+	}
+	output = showOut.String()
+	for _, want := range []string{
+		"name: mac-compact",
+		"source: " + configFile,
+		"default: true",
+		"extends: compact",
+		"compression_level: 7",
+		"video_codec: hevc",
+		"video_container: mp4",
+		"strict_pdfa: true",
+		"pdfa_icc_profile: automatic",
+		"rules: 2",
+		"rule.avi: mp4-hevc",
+		"rule.wav: flac",
+		"exclude_formats: 1",
+		"exclude_format: pdf",
+	} {
+		if !strings.Contains(output, want) {
+			t.Errorf("show output %q does not contain %q", output, want)
+		}
+	}
+	if strings.Index(output, "rule.avi") > strings.Index(output, "rule.wav") {
+		t.Errorf("policy rules are not sorted: %q", output)
+	}
+}
+
+func TestModernizePolicyShowUsesStandaloneCatalog(t *testing.T) {
+	directory := t.TempDir()
+	configFile := filepath.Join(directory, "config.yaml")
+	if err := os.WriteFile(configFile, []byte("modernize:\n  policies:\n    from-config:\n      extends: compatible\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	policyFile := filepath.Join(directory, "policy.yaml")
+	if err := os.WriteFile(policyFile, []byte("schema_version: 1\npolicies:\n  mac-compact:\n    extends: compact\n    video_container: mp4\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	var stdout, stderr bytes.Buffer
+	root := NewRootCmd(&stdout, &stderr)
+	root.SetArgs([]string{"modernize", "policy", "show", "mac-compact", "--config", configFile, "--policy-file", policyFile})
+	if err := root.Execute(); err != nil {
+		t.Fatalf("modernize policy show error = %v; stderr = %q", err, stderr.String())
+	}
+	output := stdout.String()
+	for _, want := range []string{"source: " + policyFile, "video_codec: av1", "video_container: mp4"} {
+		if !strings.Contains(output, want) {
+			t.Errorf("show output %q does not contain %q", output, want)
+		}
+	}
+	if strings.Contains(output, "from-config") {
+		t.Errorf("show output unexpectedly contains config catalog: %q", output)
+	}
+}
+
+func TestModernizePolicyValidateIsStrictAndSkipsApplicationConfig(t *testing.T) {
+	directory := t.TempDir()
+	t.Chdir(directory)
+	if err := os.WriteFile(".goarchive.yaml", []byte("unknown_application_setting: true\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	policyFile := filepath.Join(directory, "policy.yaml")
+	if err := os.WriteFile(policyFile, []byte("schema_version: 1\ndefault_policy: mac-compact\npolicies:\n  mac-compact:\n    extends: compact\n    compression_level: 8\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	var stdout, stderr bytes.Buffer
+	root := NewRootCmd(&stdout, &stderr)
+	root.SetArgs([]string{"modernize", "policy", "validate", "./policy.yaml"})
+	if err := root.Execute(); err != nil {
+		t.Fatalf("modernize policy validate error = %v; stderr = %q", err, stderr.String())
+	}
+	for _, want := range []string{
+		"Policy catalog is valid.",
+		"file: " + policyFile,
+		"schema_version: 1",
+		"default_policy: mac-compact",
+		"policies: 1",
+	} {
+		if !strings.Contains(stdout.String(), want) {
+			t.Errorf("validate output %q does not contain %q", stdout.String(), want)
+		}
+	}
+
+	invalidFile := filepath.Join(directory, "invalid.yaml")
+	if err := os.WriteFile(invalidFile, []byte("schema_version: 1\npolicies:\n  custom:\n    extends: compact\n    video_codecc: av1\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	root = NewRootCmd(&bytes.Buffer{}, &bytes.Buffer{})
+	root.SetArgs([]string{"modernize", "policy", "validate", invalidFile})
+	if err := root.Execute(); err == nil || !strings.Contains(err.Error(), "field video_codecc not found") {
+		t.Fatalf("invalid policy error = %v", err)
+	}
+}
+
 func TestModernizePolicyFileReplacesConfigAndFlagsOverridePolicy(t *testing.T) {
 	directory := t.TempDir()
 	configFile := filepath.Join(directory, "config.yaml")

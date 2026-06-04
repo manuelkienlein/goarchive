@@ -162,6 +162,40 @@ policies:
 	}
 }
 
+func TestModernizePolicyEffectiveValuesAreResolvedAndDetached(t *testing.T) {
+	level := 8
+	strict := true
+	policy := ModernizePolicyConfig{
+		Extends:          "compact",
+		CompressionLevel: &level,
+		VideoContainer:   "mp4",
+		Rules:            map[string]string{"wav": "flac"},
+		ExcludeFormats:   []string{"pdf"},
+		StrictPDFA:       &strict,
+	}
+
+	effective, err := policy.Effective()
+	if err != nil {
+		t.Fatalf("Effective() error = %v", err)
+	}
+	if effective.Extends != "compact" || effective.CompressionLevel != 8 || effective.VideoCodec != "av1" || effective.VideoContainer != "mp4" || !effective.StrictPDFA {
+		t.Fatalf("effective policy = %#v", effective)
+	}
+	effective.Rules["wav"] = "m4a"
+	effective.ExcludeFormats[0] = "psd"
+	if policy.Rules["wav"] != "flac" || policy.ExcludeFormats[0] != "pdf" {
+		t.Fatalf("effective collections alias input: policy = %#v, effective = %#v", policy, effective)
+	}
+
+	inherited, err := (ModernizePolicyConfig{Extends: "compatible"}).Effective()
+	if err != nil {
+		t.Fatalf("Effective() inherited error = %v", err)
+	}
+	if inherited.CompressionLevel != 5 || inherited.VideoCodec != "h264" || inherited.VideoContainer != "mp4" || inherited.StrictPDFA {
+		t.Errorf("inherited effective policy = %#v", inherited)
+	}
+}
+
 func TestLoadRejectsUnknownApplicationConfigFields(t *testing.T) {
 	configFile := filepath.Join(t.TempDir(), "config.yaml")
 	if err := os.WriteFile(configFile, []byte("modernize:\n  profile: compact\n"), 0o600); err != nil {

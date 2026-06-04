@@ -145,6 +145,7 @@ untersucht werden:
 ./bin/goarchive inventory create ./photos --type png --min-size 10MiB --duplicates \
   --output ./large-duplicate-pngs.csv
 ./bin/goarchive inventory compare ./old.csv ./new.csv --output ./inventory-changes.csv
+./bin/goarchive modernize policy list
 ./bin/goarchive modernize scan ./photos
 ./bin/goarchive modernize scan ./videos --policy-file ./modernize-policy.yaml
 ```
@@ -219,6 +220,11 @@ policies:
 ```
 
 ```bash
+./bin/goarchive modernize policy validate ./modernize-policy.yaml
+./bin/goarchive modernize policy list --policy-file ./modernize-policy.yaml
+./bin/goarchive modernize policy show mac-compatible \
+  --policy-file ./modernize-policy.yaml
+
 ./bin/goarchive modernize run ./medien \
   --policy-file ./modernize-policy.yaml \
   --policy mac-compatible \
@@ -229,7 +235,9 @@ policies:
 benannte Strategie. Jede Policy erweitert über `extends` genau ein eingebautes
 Profil. Flags überschreiben anschließend einzelne Werte. Eine explizite
 Policy-Datei ersetzt den Policy-Katalog der normalen Config, damit das Ergebnis
-nicht von lokalen persönlichen Defaults abhängt.
+nicht von lokalen persönlichen Defaults abhängt. `policy validate` prüft die
+Datei strikt und unabhängig von `.goarchive.yaml`; `list` und `show` machen die
+verfügbaren Namen und effektiven Werte vor dem eigentlichen Scan sichtbar.
 Mit `--mode suffix` entstehen Kopien wie `video_archive.mp4`;
 `--mode replace --yes` ersetzt Quellen erst nach vollständigem Staging und
 Validierung. PDF/A

@@ -370,6 +370,48 @@ Manifest-Prüfsumme geprüft.
 
 ## Modernisierung
 
+### `modernize policy list`
+
+Listet alle benannten Policies des Katalogs aus der geladenen Hauptconfig
+alphabetisch auf. Die Tabelle markiert `default_policy` mit `*` und zeigt
+Basisprofil, effektiven Kompressionslevel, den nach Vererbung aufgelösten
+Video-Codec und -Container sowie die Anzahl eigener Regeln und Ausschlüsse.
+
+| Option | Standard | Bedeutung |
+| --- | --- | --- |
+| `--policy-file <datei>` | Katalog der Hauptconfig | Statt der Hauptconfig einen eigenständigen, streng validierten Policy-Katalog anzeigen |
+
+Ohne benannte Policies liefert der Befehl eine entsprechende Leermeldung und
+Exit-Code `0`.
+
+### `modernize policy show <name>`
+
+Zeigt genau eine benannte Policy zeilenorientiert an. Skalare Werte wie
+Kompressionslevel, Videoziel und `strict_pdfa` sind bereits gegen das mit
+`extends` gewählte Basisprofil aufgelöst. Eigene Regeln und Ausschlüsse folgen
+in stabiler alphabetischer Reihenfolge; `source` nennt die geladene
+Konfigurations- oder Policy-Datei.
+
+| Option | Standard | Bedeutung |
+| --- | --- | --- |
+| `--policy-file <datei>` | Katalog der Hauptconfig | Policy aus einem eigenständigen Katalog statt aus der Hauptconfig anzeigen |
+
+Ein unbekannter Name führt zu Exit-Code ungleich `0` und nennt die verfügbaren
+Policy-Namen.
+
+### `modernize policy validate <policy.yaml>`
+
+Liest einen eigenständigen Policy-Katalog mit verpflichtendem
+`schema_version: 1`, prüft YAML-Schema und sämtliche fachlichen Regeln und
+gibt bei Erfolg den absoluten Dateipfad, die Schema-Version, Standardpolicy und
+Policy-Anzahl aus. Unbekannte Felder, mehrere YAML-Dokumente, ungültige Namen,
+fehlende Basisprofile sowie unzulässige Level- oder Video-Kombinationen führen
+zu Exit-Code ungleich `0`.
+
+Der Befehl lädt absichtlich keine `.goarchive.yaml`: Dadurch kann eine
+Policy-Datei auch dann isoliert geprüft werden, wenn die lokale
+Anwendungskonfiguration fehlt oder fehlerhaft ist.
+
 ### `modernize scan <path>...`
 
 Analysiert Formate und Video-Codecs, gruppiert begründete Empfehlungen und

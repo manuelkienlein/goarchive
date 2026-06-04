@@ -26,6 +26,7 @@ func newModernizeCmd(service app.ModernizationService, currentConfig func() appc
 			"The compatible profile favors broadly playable, smaller media; use archive for decoded-lossless preservation masters.",
 	}
 	command.AddCommand(
+		newModernizePolicyCmd(currentConfig),
 		newModernizeScanCmd(service, currentConfig, ui),
 		newModernizeRunCmd(service, currentConfig, ui),
 	)
