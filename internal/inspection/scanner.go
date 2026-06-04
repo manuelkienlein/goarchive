@@ -11,7 +11,7 @@ import (
 )
 
 type fileVisitor func(string, os.FileInfo) error
-type entrySkipper func(string, os.FileInfo) bool
+type entrySkipper func(string, os.FileInfo) (bool, error)
 
 // WalkResult describes physical directories traversed by WalkFiles. It allows
 // callers that write elsewhere to reject targets reached through a directory
@@ -149,8 +149,14 @@ func (s *scanner) visit(filePath string) error {
 	if err != nil {
 		return fmt.Errorf("inspect %q: %w", filePath, err)
 	}
-	if s.skipEntry != nil && s.skipEntry(filePath, info) {
-		return nil
+	if s.skipEntry != nil {
+		skip, err := s.skipEntry(filePath, info)
+		if err != nil {
+			return fmt.Errorf("filter %q: %w", filePath, err)
+		}
+		if skip {
+			return nil
+		}
 	}
 	s.tracker.Add(1)
 	if info.Mode()&os.ModeSymlink != 0 {

@@ -157,6 +157,8 @@ Format, Medientyp, Prüfsumme, Duplikatstatus, Anzahl identischer Kopien,
 goarchive inventory ./photos ./documents --output inventory.csv
 goarchive inventory ./photos --type png --min-size 10MiB --duplicates \
   --output large-duplicate-pngs.csv
+goarchive inventory . --include-path 'photos/**' --exclude-name '*.tmp' \
+  --respect-gitignore --ignore-file .archiveignore --output photos.csv
 ```
 
 `--type` und das gleichbedeutende `--include-type` vergleichen ohne Beachtung
@@ -173,6 +175,16 @@ passt an jeder Stelle des Baums. Pfade wie `cache/thumbnails` werden relativ zu
 den jeweiligen Quellwurzeln ausgewertet; Shell-Platzhalter wie `cache/*` sind
 möglich.
 
+Pfadfilter werden relativ zu jeder Quellwurzel ausgewertet und unterstützen
+`**` über Verzeichnisgrenzen hinweg. `--exclude-path` hat Vorrang vor
+`--include-path`; ein Muster ohne Pfadtrenner passt auf den Dateinamen.
+`--exclude-name` vergleicht ausschließlich den Basisnamen. Mit
+`--respect-gitignore` werden `.gitignore`-Dateien der jeweiligen Quelle samt
+verschachtelten Regeln und Negationen berücksichtigt. `--ignore-file` ergänzt
+weitere Dateien im selben, gitignore-artigen Format; ihre Regeln gelten relativ
+zum Verzeichnis der Ignore-Datei. Shell-Globs sollten in Anführungszeichen
+gesetzt werden.
+
 Duplikate werden vor dem Filtern über den vollständigen gescannten Bestand
 bestimmt. Daher werden alle Kopien derselben SHA-256-Gruppe mit `duplicate=true`
 und derselben `duplicate_copies`-Anzahl ausgegeben. Reguläre Dateien werden
@@ -187,6 +199,11 @@ komplette Verzeichnisbäume, deren Name mit einem Punkt beginnt.
 | `--include-type <wert>` | alle | Explizites Alias für den einschließenden Typfilter |
 | `--exclude-type <wert>` | keiner | Format, Kategorie, Medientyp oder Endung ausschließen; wiederholbar |
 | `--exclude-dir <muster>` | keiner | Verzeichnisname oder relativen Pfad ausschließen; wiederholbar |
+| `--include-path <muster>` | alle | Relatives Pfadmuster einschließen; `**` wird unterstützt |
+| `--exclude-path <muster>` | keiner | Relatives Pfadmuster ausschließen; `**` wird unterstützt |
+| `--exclude-name <muster>` | keiner | Dateinamenmuster ausschließen; wiederholbar |
+| `--respect-gitignore` | `false` | Verschachtelte `.gitignore`-Regeln anwenden |
+| `--ignore-file <datei>` | keiner | Zusätzliche gitignore-artige Regeldatei; wiederholbar |
 | `--min-size <größe>` | keiner | Dateien ab dieser Größe exportieren |
 | `--max-size <größe>` | keiner | Dateien bis zu dieser Größe exportieren |
 | `--duplicates` | `false` | Nur Dateien aus Duplikatgruppen exportieren |

@@ -197,6 +197,47 @@ func TestInventoryCommandSupportsIncludeExcludeAndDirectoryFilters(t *testing.T)
 	}
 }
 
+func TestInventoryCommandSupportsPathNameAndIgnoreFilters(t *testing.T) {
+	root := t.TempDir()
+	for fileName, contents := range map[string]string{
+		filepath.Join("photos", "keep.png"): "keep",
+		filepath.Join("photos", "drop.tmp"): "drop",
+		filepath.Join("docs", "other.png"):  "other",
+	} {
+		path := filepath.Join(root, fileName)
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(contents), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ignoreFile := filepath.Join(root, ".archiveignore")
+	if err := os.WriteFile(ignoreFile, []byte(".archiveignore\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	var stdout bytes.Buffer
+	command := NewRootCmd(&stdout, &bytes.Buffer{})
+	command.SetArgs([]string{
+		"inventory", root,
+		"--include-path", "photos/**",
+		"--exclude-name", "*.tmp",
+		"--ignore-file", ignoreFile,
+		"--output", "-",
+	})
+	if err := command.Execute(); err != nil {
+		t.Fatal(err)
+	}
+	records, err := csv.NewReader(strings.NewReader(stdout.String())).ReadAll()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(records) != 2 || records[1][csvColumns(records[0])["name"]] != "keep.png" {
+		t.Errorf("CSV records = %#v", records)
+	}
+}
+
 func TestInventoryFilePickerUsesSeparateNavigationAndSelectionKeys(t *testing.T) {
 	keyMap := inventoryFilePickerKeyMap()
 	openKeys := strings.Join(keyMap.FilePicker.Open.Keys(), ",")

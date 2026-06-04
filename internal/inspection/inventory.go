@@ -34,6 +34,10 @@ func (*Service) Inventory(ctx context.Context, request app.InventoryRequest) (ap
 	if err != nil {
 		return app.InventoryResult{}, err
 	}
+	pathFilter, err := newInventoryPathFilter(request)
+	if err != nil {
+		return app.InventoryResult{}, err
+	}
 
 	var result app.InventoryResult
 	entries := make([]app.InventoryEntry, 0)
@@ -43,6 +47,13 @@ func (*Service) Inventory(ctx context.Context, request app.InventoryRequest) (ap
 
 	visitor := func(filePath string, info os.FileInfo) error {
 		if _, skip := excluded[filepath.Clean(filePath)]; skip {
+			return nil
+		}
+		include, err := pathFilter.includeFile(filePath)
+		if err != nil {
+			return err
+		}
+		if !include {
 			return nil
 		}
 
@@ -79,12 +90,12 @@ func (*Service) Inventory(ctx context.Context, request app.InventoryRequest) (ap
 		return nil
 	}
 
-	var skipEntry entrySkipper
-	if request.IgnoreHidden || excludedDirectories != nil {
-		skipEntry = func(filePath string, info os.FileInfo) bool {
-			return request.IgnoreHidden && hiddenEntry(filePath, info) ||
-				excludedDirectories != nil && excludedDirectories.matches(filePath, info)
+	skipEntry := func(filePath string, info os.FileInfo) (bool, error) {
+		if request.IgnoreHidden && hiddenEntry(filePath, info) ||
+			excludedDirectories != nil && excludedDirectories.matches(filePath, info) {
+			return true, nil
 		}
+		return pathFilter.skipEntry(filePath, info), nil
 	}
 	if _, err := scanWithSkipper(ctx, request.Paths, request.FollowSymlinks, request.Progress, skipEntry, visitor); err != nil {
 		return app.InventoryResult{}, err
