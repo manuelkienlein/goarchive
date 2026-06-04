@@ -145,7 +145,7 @@ Statuszeilen mit laufenden Eintrags- beziehungsweise Dateizählern.
 | --- | --- |
 | `--follow-symlinks` | Symlinks bei der Traversierung verfolgen |
 
-### `inventory [path]...`
+### `inventory create [path]...`
 
 Durchsucht Dateien und Verzeichnisbäume rekursiv, erkennt Formate anhand des
 Inhalts, berechnet SHA-256 und schreibt das gefilterte Ergebnis als CSV. Jede
@@ -154,13 +154,15 @@ Format, Medientyp, Prüfsumme, Duplikatstatus, Anzahl identischer Kopien,
 Änderungszeit und Dateimodus.
 
 ```bash
-goarchive inventory ./photos ./documents --output inventory.csv
-goarchive inventory ./photos --type png --min-size 10MiB --duplicates \
+goarchive inventory create ./photos ./documents --output inventory.csv
+goarchive inventory create ./photos --type png --min-size 10MiB --duplicates \
   --output large-duplicate-pngs.csv
-goarchive inventory . --include-path 'photos/**' --exclude-name '*.tmp' \
+goarchive inventory create . --include-path 'photos/**' --exclude-name '*.tmp' \
   --ignore-file .gitignore --ignore-file .archiveignore --output photos.csv
-goarchive inventory /data --follow-symlinks --on-error skip \
+goarchive inventory create /data --follow-symlinks --on-error skip \
   --error-output inventory-errors.csv --output inventory.csv
+goarchive inventory create /data --duplicates --duplicate-details \
+  --output duplicate-review.csv
 ```
 
 `--type` und das gleichbedeutende `--include-type` vergleichen ohne Beachtung
@@ -205,6 +207,15 @@ vorangestelltem Punkt, das Windows-Hidden-Attribut, macOS `UF_HIDDEN` sowie
 bekannte Betriebssystem-Metadateien wie `.DS_Store` und `Thumbs.db`. Passende
 Verzeichnisse werden mitsamt ihrem vollständigen Inhalt übersprungen.
 
+Das Standard-CSV-Schema bleibt kompakt und enthält weiterhin `duplicate` und
+`duplicate_copies`. `--duplicate-details` ergänzt opt-in die Spalten
+`duplicate_group`, `duplicate_wasted_bytes`, `oldest_copy`, `newest_copy` und
+`keeper_candidate`. Die Gruppe ist eine stabile `sha256:<checksum>`-Kennung;
+die verschwendeten Bytes entsprechen der Größe aller entbehrlichen Kopien. Als
+Keeper wird die älteste Kopie empfohlen, bei identischen Zeitstempeln
+deterministisch nach Pfad. Das ist ausschließlich eine Empfehlung: Der Befehl
+verändert oder löscht keine Datei.
+
 | Option | Standard | Bedeutung |
 | --- | --- | --- |
 | `--output`, `-o <datei>` | `inventory.csv` | CSV-Ziel; `-` schreibt CSV auf Standardausgabe |
@@ -222,6 +233,7 @@ Verzeichnisse werden mitsamt ihrem vollständigen Inhalt übersprungen.
 | `--max-size <größe>` | keiner | Dateien bis zu dieser Größe exportieren |
 | `--duplicates` | `false` | Nur Dateien aus Duplikatgruppen exportieren |
 | `--unique` | `false` | Nur Dateien ohne identische Kopie exportieren |
+| `--duplicate-details` | `false` | Zusätzliche Duplikat- und Keeper-Spalten ausgeben |
 | `--follow-symlinks` | `false` | Symbolische Links verfolgen |
 | `--ignore-hidden` | `false` | Versteckte Einträge und bekannte Betriebssystem-Metadateien ignorieren |
 | `--force`, `-f` | `false` | Vorhandene Ziel-CSV ersetzen |
@@ -234,6 +246,45 @@ Elternverzeichnis und die Leertaste wählt die markierte Datei oder das markiert
 Verzeichnis aus. In nicht-interaktiven Aufrufen oder wenn nur Optionen
 angegeben werden, ist das aktuelle Verzeichnis die Standardquelle. Eine
 existierende Ziel-CSV wird bei direkten Aufrufen nicht ohne `--force` verändert.
+
+### `inventory compare <old.csv> <new.csv>`
+
+Vergleicht zwei von `inventory create` erzeugte Snapshots und schreibt eine
+zentrale Vergleichs-CSV. Standardmäßig geht sie auf Standardausgabe; mit
+`--output` kann sie als Datei gespeichert werden. Eine zentrale Datei hält den
+Vergleich atomar und lässt sich über die Spalte `change` oder bereits beim
+Aufruf mit `--change` in einzelne Sichten zerlegen.
+
+```bash
+goarchive inventory compare old.csv new.csv > changes.csv
+goarchive inventory compare old.csv new.csv --output changes.csv
+goarchive inventory compare old.csv new.csv --change modified,moved
+```
+
+Die Vergleichs-CSV enthält `change`, alte und neue Pfade, gemeinsame oder alte
+und neue Prüfsummen, Größen sowie die jeweilige Anzahl checksum-identischer
+Kopien. Unterstützte Änderungstypen sind:
+
+| `change` | Bedeutung |
+| --- | --- |
+| `added` | Pfad und Inhalt existieren nur im neuen Inventar |
+| `removed` | Pfad und Inhalt existieren nur im alten Inventar |
+| `modified` | Derselbe Pfad besitzt eine andere SHA-256-Prüfsumme |
+| `moved` | Fehlender alter und neuer Pfad wurden über dieselbe Prüfsumme gepaart |
+| `duplicate_created` | Eine Prüfsumme hat neu mindestens zwei Kopien |
+| `duplicate_removed` | Eine frühere Duplikatgruppe hat weniger als zwei Kopien |
+| `duplicate_copies_added` | Eine bestehende Duplikatgruppe ist gewachsen |
+| `duplicate_copies_removed` | Eine bestehende Duplikatgruppe ist kleiner geworden |
+
+Bei mehreren identischen verschobenen Kopien erfolgt die Zuordnung
+deterministisch nach Pfad. Unveränderte Dateien werden nicht ausgegeben. Der
+Vergleich liest ausschließlich CSV-Dateien und verändert keine Quelldateien.
+
+| Option | Standard | Bedeutung |
+| --- | --- | --- |
+| `--output`, `-o <datei>` | `-` | Zentrale Vergleichs-CSV; `-` schreibt auf Standardausgabe |
+| `--change <typ>` | alle | Nur ausgewählte Änderungstypen ausgeben; wiederholbar |
+| `--force`, `-f` | `false` | Vorhandene Vergleichs-CSV ersetzen |
 
 ## Archive
 

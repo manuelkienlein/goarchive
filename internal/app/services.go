@@ -180,19 +180,24 @@ type InventoryFilter struct {
 }
 
 type InventoryEntry struct {
-	Path            string
-	Directory       string
-	Name            string
-	Extension       string
-	Size            int64
-	Type            string
-	Format          string
-	MediaType       string
-	Checksum        string
-	Duplicate       bool
-	DuplicateCopies int
-	ModifiedAt      string
-	Mode            string
+	Path                 string
+	Directory            string
+	Name                 string
+	Extension            string
+	Size                 int64
+	Type                 string
+	Format               string
+	MediaType            string
+	Checksum             string
+	Duplicate            bool
+	DuplicateCopies      int
+	DuplicateGroup       string
+	DuplicateWastedBytes int64
+	OldestCopy           string
+	NewestCopy           string
+	KeeperCandidate      bool
+	ModifiedAt           string
+	Mode                 string
 }
 
 type InventoryResult struct {

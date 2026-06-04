@@ -295,7 +295,7 @@ werden unter anderem verbreitete Bild-, Audio-, Video-, Kompressions- und
 Archivsignaturen sowie ZIP-basierte Container wie DOCX, XLSX, PPTX, ODF, EPUB,
 JAR und APK. Unbekannte Inhalte bleiben ausdrücklich `unknown`.
 
-`inventory` verbindet Traversierung, Formaterkennung und SHA-256 zu einem
+`inventory create` verbindet Traversierung, Formaterkennung und SHA-256 zu einem
 eigenen read-only Use Case. Der Service hält die Metadaten bis zum Abschluss
 des Scans im Speicher, weil erst dann alle Mitglieder einer Duplikatgruppe
 markiert und anschließend gemeinsam mit Typ- und Größenfiltern ausgewählt
@@ -303,6 +303,16 @@ werden können. Der CSV-Writer bleibt in der CLI-Schicht. So ist der
 Inventarisierungsservice unabhängig von einem konkreten Ausgabeformat und in
 Tests direkt nutzbar. Das gewählte CSV-Ziel wird vom Scan ausgeschlossen,
 damit ein früherer Export im Quellbaum nicht Teil seines Nachfolgers wird.
+Zusätzliche Aufräummetadaten werden intern berechnet, verändern das stabile
+Standard-CSV-Schema aber nur bei explizitem `--duplicate-details`.
+
+`inventory compare` ist davon als reiner Snapshot-Vergleich getrennt. Die
+CLI-Schicht validiert und liest alte wie neue CSV-Dateien; die paketinterne
+Vergleichslogik arbeitet anschließend nur mit Pfad, Größe und SHA-256. Gleiche
+Pfade mit neuer Prüfsumme gelten als geändert. Nicht mehr beziehungsweise neu
+vorhandene Pfade mit identischer Prüfsumme werden deterministisch als
+Verschiebung gepaart. Änderungen der Kopienzahl werden zusätzlich als eigene
+Duplikatereignisse in derselben zentralen Vergleichs-CSV ausgegeben.
 
 Der gemeinsame Scanner meldet besuchte Einträge während seines einzigen
 Durchlaufs. Formaterkennung und optionales Hashing besitzen eigene Tracker;

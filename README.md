@@ -45,8 +45,9 @@ go run . restore <archive-id> --target ./restored
 go run . inspect stats ./photos
 go run . inspect stats ./photos --checksums
 go run . inspect formats ./photos
-go run . inventory ./photos --output ./inventory.csv
-go run . inventory ./photos --type png --min-size 10MiB --duplicates --output ./large-duplicate-pngs.csv
+go run . inventory create ./photos --output ./inventory.csv
+go run . inventory create ./photos --type png --min-size 10MiB --duplicates --output ./large-duplicate-pngs.csv
+go run . inventory compare ./old.csv ./new.csv --output ./inventory-changes.csv
 go run . modernize plan ./photos ./documents
 go run . modernize run ./photos --target ./modernized
 ```
@@ -74,9 +75,10 @@ Wird `repository add` ohne Namen in einem Terminal gestartet, führt ein
 interaktiver Wizard durch lokale, AWS-S3-, Hetzner- und benutzerdefinierte
 S3-Konfigurationen. Auch `archive create`, `archive verify`, `archive delete`
 und `restore` bieten ohne Positionsargumente geführte Abläufe mit Repository-,
-Datei- oder Archivauswahl. `inventory` öffnet ohne Pfade und lokale Optionen
-einen Wizard für Quellen, Filter und CSV-Ziel. Die vollständig flag-basierte
-Form bleibt für Skripte unverändert. Längere Scan-, Formaterkennungs-, Hashing-,
+Datei- oder Archivauswahl. `inventory create` öffnet ohne Pfade und lokale
+Optionen einen Wizard für Quellen, Filter und CSV-Ziel. Derselbe Unterbefehl
+steht vollständig flag-basiert für Skripte zur Verfügung. Längere Scan-,
+Formaterkennungs-, Hashing-,
 Modernisierungs-, Archiv-, Verify-, Restore- und S3-Operationen zeigen in
 interaktiven Terminals Status, Fortschritt, Übertragungsrate und – soweit
 berechenbar – ETA auf Standardfehler; die eigentliche Ergebnisausgabe auf
@@ -90,7 +92,7 @@ goarchive
 ├── archive create|list|verify|delete
 ├── restore
 ├── inspect stats|formats
-├── inventory
+├── inventory create|compare
 ├── modernize plan|run
 ├── config
 └── version
@@ -98,7 +100,7 @@ goarchive
 
 `repository add/remove/default/init/check/list/show/delete`,
 `archive create/list/verify/delete`, `restore`, `config`, `version` sowie
-`inspect stats/formats`, `inventory`, `modernize plan` und die BMP→PNG-Konvertierung über
+`inspect stats/formats`, `inventory create/compare`, `modernize plan` und die BMP→PNG-Konvertierung über
 `modernize run` funktionieren bereits.
 `repository add` pflegt die YAML-Konfiguration und kann mit `--init` eine neue
 lokale oder S3-Destination direkt initialisieren. `repository default` beziehungsweise
@@ -139,11 +141,14 @@ nach Endung und erkennt grundlegende Formate anhand ihres Inhalts. Mit
 ausgewiesen. Überlappende Eingabepfade werden nur einmal gezählt; Symlinks werden
 nur mit `--follow-symlinks` verfolgt.
 
-`inventory` katalogisiert reguläre Dateien rekursiv als CSV. Neben Pfad, Name,
+`inventory create` katalogisiert reguläre Dateien rekursiv als CSV. Neben Pfad, Name,
 Größe und Änderungszeit enthält jede Zeile inhaltsbasierten Typ, Format und
 Medientyp, SHA-256 sowie die Anzahl identischer Kopien. Filter können Format,
 Dateiendung, Medientyp, Größe und Duplikatstatus kombinieren. Eine vorhandene
-Ausgabedatei wird nur mit `--force` ersetzt.
+Ausgabedatei wird nur mit `--force` ersetzt. `inventory compare` erzeugt aus
+zwei Inventaren eine zentrale, nach Änderungstyp filterbare CSV für neue,
+entfernte, geänderte und verschobene Dateien sowie Änderungen an
+Duplikatgruppen.
 
 `modernize plan` erkennt Legacy-Kandidaten anhand ihres Inhalts und liefert
 konservative Zielprofile mit der Einstufung `lossless-content` oder `review`.

@@ -18,33 +18,46 @@ import (
 )
 
 type inventoryOptions struct {
-	output         string
-	types          []string
-	includeTypes   []string
-	excludeTypes   []string
-	excludeDirs    []string
-	includePaths   []string
-	excludePaths   []string
-	excludeNames   []string
-	ignoreFiles    []string
-	onError        string
-	errorOutput    string
-	minimumSize    string
-	maximumSize    string
-	duplicatesOnly bool
-	uniqueOnly     bool
-	followSymlinks bool
-	ignoreHidden   bool
-	force          bool
+	output           string
+	types            []string
+	includeTypes     []string
+	excludeTypes     []string
+	excludeDirs      []string
+	includePaths     []string
+	excludePaths     []string
+	excludeNames     []string
+	ignoreFiles      []string
+	onError          string
+	errorOutput      string
+	minimumSize      string
+	maximumSize      string
+	duplicatesOnly   bool
+	uniqueOnly       bool
+	duplicateDetails bool
+	followSymlinks   bool
+	ignoreHidden     bool
+	force            bool
 }
 
 func newInventoryCmd(service app.InventoryService, ui *uiOptions) *cobra.Command {
+	command := &cobra.Command{
+		Use:     "inventory",
+		Aliases: []string{"inv"},
+		Short:   "Create and compare file inventories",
+	}
+	command.AddCommand(
+		newInventoryCreateCmd(service, ui),
+		newInventoryCompareCmd(),
+	)
+	return command
+}
+
+func newInventoryCreateCmd(service app.InventoryService, ui *uiOptions) *cobra.Command {
 	options := inventoryOptions{output: "inventory.csv", onError: "fail"}
 	command := &cobra.Command{
-		Use:     "inventory [path]...",
-		Aliases: []string{"inv"},
-		Short:   "Catalog and filter files as CSV",
-		Args:    cobra.ArbitraryArgs,
+		Use:   "create [path]...",
+		Short: "Catalog and filter files as CSV",
+		Args:  cobra.ArbitraryArgs,
 		RunE: func(cmd *cobra.Command, paths []string) error {
 			if service == nil {
 				return pendingFeature("inventory")
@@ -144,7 +157,7 @@ func newInventoryCmd(service app.InventoryService, ui *uiOptions) *cobra.Command
 			}
 
 			if outputPath == "-" {
-				if err := writeInventoryCSV(cmd.OutOrStdout(), result.Entries); err != nil {
+				if err := writeInventoryCSVWithDetails(cmd.OutOrStdout(), result.Entries, options.duplicateDetails); err != nil {
 					return err
 				}
 				_, err = fmt.Fprintf(
@@ -156,7 +169,7 @@ func newInventoryCmd(service app.InventoryService, ui *uiOptions) *cobra.Command
 				return err
 			}
 
-			if err := writeInventoryCSVFile(outputPath, result.Entries, options.force); err != nil {
+			if err := writeInventoryCSVFile(outputPath, result.Entries, options.force, options.duplicateDetails); err != nil {
 				return err
 			}
 			_, err = fmt.Fprintf(
@@ -186,6 +199,7 @@ func newInventoryCmd(service app.InventoryService, ui *uiOptions) *cobra.Command
 	flags.StringVar(&options.maximumSize, "max-size", "", "maximum file size, for example 1GiB")
 	flags.BoolVar(&options.duplicatesOnly, "duplicates", false, "export only files whose SHA-256 occurs more than once")
 	flags.BoolVar(&options.uniqueOnly, "unique", false, "export only files whose SHA-256 occurs once")
+	flags.BoolVar(&options.duplicateDetails, "duplicate-details", false, "add duplicate cleanup metadata and a keeper recommendation")
 	flags.BoolVar(&options.followSymlinks, "follow-symlinks", false, "follow symbolic links")
 	flags.BoolVar(&options.ignoreHidden, "ignore-hidden", false, "ignore hidden files, directories, and common OS metadata")
 	flags.BoolVarP(&options.force, "force", "f", false, "replace an existing output file")
@@ -195,7 +209,7 @@ func newInventoryCmd(service app.InventoryService, ui *uiOptions) *cobra.Command
 
 func inventoryFlagsChanged(command *cobra.Command) bool {
 	for _, name := range []string{
-		"output", "type", "include-type", "exclude-type", "exclude-dir", "include-path", "exclude-path", "exclude-name", "ignore-file", "on-error", "error-output", "min-size", "max-size", "duplicates", "unique", "follow-symlinks", "ignore-hidden", "force",
+		"output", "type", "include-type", "exclude-type", "exclude-dir", "include-path", "exclude-path", "exclude-name", "ignore-file", "on-error", "error-output", "min-size", "max-size", "duplicates", "unique", "duplicate-details", "follow-symlinks", "ignore-hidden", "force",
 	} {
 		if command.Flags().Changed(name) {
 			return true
@@ -211,12 +225,25 @@ func inventoryIncludedTypes(options *inventoryOptions) []string {
 }
 
 func writeInventoryCSV(writer io.Writer, entries []app.InventoryEntry) error {
+	return writeInventoryCSVWithDetails(writer, entries, false)
+}
+
+func writeInventoryCSVWithDetails(writer io.Writer, entries []app.InventoryEntry, duplicateDetails bool) error {
 	csvWriter := csv.NewWriter(writer)
 	header := []string{
 		"path", "directory", "name", "extension", "size_bytes", "size_human",
 		"type", "format", "media_type", "checksum_algorithm", "checksum",
-		"duplicate", "duplicate_copies", "modified_at", "mode",
+		"duplicate",
 	}
+	if duplicateDetails {
+		header = append(header,
+			"duplicate_group", "duplicate_copies", "duplicate_wasted_bytes",
+			"oldest_copy", "newest_copy", "keeper_candidate",
+		)
+	} else {
+		header = append(header, "duplicate_copies")
+	}
+	header = append(header, "modified_at", "mode")
 	if err := csvWriter.Write(header); err != nil {
 		return fmt.Errorf("write CSV header: %w", err)
 	}
@@ -234,10 +261,20 @@ func writeInventoryCSV(writer io.Writer, entries []app.InventoryEntry) error {
 			"sha256",
 			entry.Checksum,
 			strconv.FormatBool(entry.Duplicate),
-			strconv.Itoa(entry.DuplicateCopies),
-			entry.ModifiedAt,
-			entry.Mode,
 		}
+		if duplicateDetails {
+			record = append(record,
+				entry.DuplicateGroup,
+				strconv.Itoa(entry.DuplicateCopies),
+				strconv.FormatInt(entry.DuplicateWastedBytes, 10),
+				entry.OldestCopy,
+				entry.NewestCopy,
+				strconv.FormatBool(entry.KeeperCandidate),
+			)
+		} else {
+			record = append(record, strconv.Itoa(entry.DuplicateCopies))
+		}
+		record = append(record, entry.ModifiedAt, entry.Mode)
 		if err := csvWriter.Write(record); err != nil {
 			return fmt.Errorf("write CSV record for %q: %w", entry.Path, err)
 		}
@@ -266,9 +303,9 @@ func writeInventoryErrorCSV(writer io.Writer, inventoryErrors []app.InventoryErr
 	return nil
 }
 
-func writeInventoryCSVFile(path string, entries []app.InventoryEntry, force bool) (returnErr error) {
+func writeInventoryCSVFile(path string, entries []app.InventoryEntry, force, duplicateDetails bool) (returnErr error) {
 	return writeInventoryOutputFile(path, force, func(writer io.Writer) error {
-		return writeInventoryCSV(writer, entries)
+		return writeInventoryCSVWithDetails(writer, entries, duplicateDetails)
 	})
 }
 
