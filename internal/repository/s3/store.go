@@ -105,6 +105,10 @@ func New(ctx context.Context, cfg Config) (*Store, error) {
 	}
 	s3Client := awss3.NewFromConfig(awsCfg, func(value *awss3.Options) {
 		value.UsePathStyle = validated.PathStyle
+		// S3-compatible services may omit response checksum headers. The SDK
+		// still validates supported checksums when present; suppress only the
+		// warning emitted when validation has to be skipped.
+		value.DisableLogOutputChecksumValidationSkipped = true
 		if validated.Endpoint != "" {
 			value.BaseEndpoint = aws.String(validated.Endpoint)
 		}
