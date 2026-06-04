@@ -7,6 +7,9 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	tea "charm.land/bubbletea/v2"
+	"charm.land/huh/v2"
 )
 
 func TestInventoryCommandWritesFilteredCSV(t *testing.T) {
@@ -120,6 +123,147 @@ func TestInventoryCommandCanWriteCSVToStdout(t *testing.T) {
 	}
 	if !strings.Contains(stderr.String(), "Exported 1 of 1 files") {
 		t.Errorf("stderr = %q", stderr.String())
+	}
+}
+
+func TestInventoryCommandCanIgnoreHiddenEntries(t *testing.T) {
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "visible.txt"), []byte("visible"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, ".hidden.txt"), []byte("hidden"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	hiddenDirectory := filepath.Join(root, ".private")
+	if err := os.Mkdir(hiddenDirectory, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(hiddenDirectory, "nested.txt"), []byte("nested"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	var stdout bytes.Buffer
+	command := NewRootCmd(&stdout, &bytes.Buffer{})
+	command.SetArgs([]string{"inventory", root, "--ignore-hidden", "--output", "-"})
+	if err := command.Execute(); err != nil {
+		t.Fatal(err)
+	}
+	records, err := csv.NewReader(strings.NewReader(stdout.String())).ReadAll()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(records) != 2 || records[1][csvColumns(records[0])["name"]] != "visible.txt" {
+		t.Errorf("CSV records = %#v", records)
+	}
+}
+
+func TestInventoryCommandSupportsIncludeExcludeAndDirectoryFilters(t *testing.T) {
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "photo.png"), []byte("\x89PNG\r\n\x1a\npng"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "photo.jpg"), []byte("\xff\xd8\xffjpeg"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "notes.txt"), []byte("notes"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	excludedDirectory := filepath.Join(root, "vendor")
+	if err := os.Mkdir(excludedDirectory, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(excludedDirectory, "copy.png"), []byte("\x89PNG\r\n\x1a\npng"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	var stdout bytes.Buffer
+	command := NewRootCmd(&stdout, &bytes.Buffer{})
+	command.SetArgs([]string{
+		"inventory", root,
+		"--include-type", "image",
+		"--exclude-type", "jpeg",
+		"--exclude-dir", "vendor",
+		"--output", "-",
+	})
+	if err := command.Execute(); err != nil {
+		t.Fatal(err)
+	}
+	records, err := csv.NewReader(strings.NewReader(stdout.String())).ReadAll()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(records) != 2 || records[1][csvColumns(records[0])["name"]] != "photo.png" {
+		t.Errorf("CSV records = %#v", records)
+	}
+}
+
+func TestInventoryFilePickerUsesSeparateNavigationAndSelectionKeys(t *testing.T) {
+	keyMap := inventoryFilePickerKeyMap()
+	openKeys := strings.Join(keyMap.FilePicker.Open.Keys(), ",")
+	selectKeys := strings.Join(keyMap.FilePicker.Select.Keys(), ",")
+	if !strings.Contains(openKeys, "enter") || !strings.Contains(openKeys, "right") {
+		t.Errorf("open keys = %q", openKeys)
+	}
+	if strings.Contains(selectKeys, "enter") || selectKeys != "space" {
+		t.Errorf("select keys = %q", selectKeys)
+	}
+}
+
+func TestInventoryFilePickerNavigatesIntoDirectoryBeforeSelection(t *testing.T) {
+	root := t.TempDir()
+	child := filepath.Join(root, "child")
+	if err := os.Mkdir(child, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	nested := filepath.Join(child, "nested.txt")
+	if err := os.WriteFile(nested, []byte("nested"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	selected := ""
+	picker := huh.NewFilePicker().
+		CurrentDirectory(root).
+		DirAllowed(true).
+		FileAllowed(true).
+		Picking(true).
+		Value(&selected)
+	picker.WithKeyMap(inventoryFilePickerKeyMap())
+	update := func(message tea.Msg) tea.Cmd {
+		model, command := picker.Update(message)
+		picker = model.(*huh.FilePicker)
+		return command
+	}
+
+	loadChild := update(tea.KeyPressMsg(tea.Key{Code: tea.KeyEnter}))
+	if loadChild == nil {
+		t.Fatal("enter did not open the selected directory")
+	}
+	update(loadChild())
+	update(tea.KeyPressMsg(tea.Key{Code: tea.KeySpace}))
+	if selected != nested {
+		t.Errorf("selected = %q, want nested file %q", selected, nested)
+	}
+}
+
+func TestInventoryFilePickerCanSelectDirectory(t *testing.T) {
+	root := t.TempDir()
+	child := filepath.Join(root, "child")
+	if err := os.Mkdir(child, 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	selected := ""
+	picker := huh.NewFilePicker().
+		CurrentDirectory(root).
+		DirAllowed(true).
+		FileAllowed(true).
+		Picking(true).
+		Value(&selected)
+	picker.WithKeyMap(inventoryFilePickerKeyMap())
+	model, _ := picker.Update(tea.KeyPressMsg(tea.Key{Code: tea.KeySpace}))
+	picker = model.(*huh.FilePicker)
+	if selected != child {
+		t.Errorf("selected = %q, want directory %q", selected, child)
 	}
 }
 

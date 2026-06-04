@@ -159,35 +159,50 @@ goarchive inventory ./photos --type png --min-size 10MiB --duplicates \
   --output large-duplicate-pngs.csv
 ```
 
-`--type` vergleicht ohne Beachtung der Groß-/Kleinschreibung mit erkanntem
-Format (`png`), Typkategorie (`image`), Medientyp (`image/png`) oder Endung
-(`.png`). Mehrere Werte sind durch wiederholte Flags oder Kommas möglich und
-werden als Alternativen behandelt. Größenfilter werden mit den übrigen Filtern
-kombiniert. `MB` verwendet dezimale, `MiB` binäre Einheiten.
+`--type` und das gleichbedeutende `--include-type` vergleichen ohne Beachtung
+der Groß-/Kleinschreibung mit erkanntem Format (`png`), Typkategorie (`image`),
+Medientyp (`image/png`) oder Endung (`.png`). `--exclude-type` verwendet
+dieselben Werte; Ausschlüsse haben Vorrang vor Einschlüssen. Mehrere Werte sind
+durch wiederholte Flags oder Kommas möglich und werden innerhalb eines Filters
+als Alternativen behandelt. Größenfilter werden mit den Typfiltern kombiniert.
+`MB` verwendet dezimale, `MiB` binäre Einheiten.
+
+`--exclude-dir` überspringt passende Verzeichnisse samt vollständigem Inhalt
+bereits während der Traversierung. Ein einfacher Name wie `node_modules`
+passt an jeder Stelle des Baums. Pfade wie `cache/thumbnails` werden relativ zu
+den jeweiligen Quellwurzeln ausgewertet; Shell-Platzhalter wie `cache/*` sind
+möglich.
 
 Duplikate werden vor dem Filtern über den vollständigen gescannten Bestand
 bestimmt. Daher werden alle Kopien derselben SHA-256-Gruppe mit `duplicate=true`
 und derselben `duplicate_copies`-Anzahl ausgegeben. Reguläre Dateien werden
 standardmäßig unabhängig von ihrer Endung vollständig gehasht; Symlinks werden
-nur mit `--follow-symlinks` verfolgt.
+nur mit `--follow-symlinks` verfolgt. `--ignore-hidden` überspringt Dateien und
+komplette Verzeichnisbäume, deren Name mit einem Punkt beginnt.
 
 | Option | Standard | Bedeutung |
 | --- | --- | --- |
 | `--output`, `-o <datei>` | `inventory.csv` | CSV-Ziel; `-` schreibt CSV auf Standardausgabe |
-| `--type`, `-t <wert>` | alle | Format, Kategorie, Medientyp oder Endung filtern; wiederholbar |
+| `--type`, `-t <wert>` | alle | Format, Kategorie, Medientyp oder Endung einschließen; wiederholbar |
+| `--include-type <wert>` | alle | Explizites Alias für den einschließenden Typfilter |
+| `--exclude-type <wert>` | keiner | Format, Kategorie, Medientyp oder Endung ausschließen; wiederholbar |
+| `--exclude-dir <muster>` | keiner | Verzeichnisname oder relativen Pfad ausschließen; wiederholbar |
 | `--min-size <größe>` | keiner | Dateien ab dieser Größe exportieren |
 | `--max-size <größe>` | keiner | Dateien bis zu dieser Größe exportieren |
 | `--duplicates` | `false` | Nur Dateien aus Duplikatgruppen exportieren |
 | `--unique` | `false` | Nur Dateien ohne identische Kopie exportieren |
 | `--follow-symlinks` | `false` | Symbolische Links verfolgen |
+| `--ignore-hidden` | `false` | Dateien und Verzeichnisse mit vorangestelltem Punkt ignorieren |
 | `--force`, `-f` | `false` | Vorhandene Ziel-CSV ersetzen |
 
 Ohne Pfade und lokale Optionen startet in einem interaktiven Terminal ein
-Charm-Wizard für eine primäre und zusätzliche Quellen, Typ- und Größenfilter,
-Duplikatmodus, Symlink-Verhalten und CSV-Ziel. In nicht-interaktiven Aufrufen
-oder wenn nur Optionen angegeben werden, ist das aktuelle Verzeichnis die
-Standardquelle. Eine existierende Ziel-CSV wird bei direkten Aufrufen nicht
-ohne `--force` verändert.
+Charm-Wizard für eine primäre und zusätzliche Quellen, Include-/Exclude- und
+Größenfilter, Duplikatmodus, Symlink-Verhalten und CSV-Ziel. Im Dateidialog
+öffnet `Enter` oder `→` ein Verzeichnis, `Backspace` oder `←` wechselt zum
+Elternverzeichnis und die Leertaste wählt die markierte Datei oder das markierte
+Verzeichnis aus. In nicht-interaktiven Aufrufen oder wenn nur Optionen
+angegeben werden, ist das aktuelle Verzeichnis die Standardquelle. Eine
+existierende Ziel-CSV wird bei direkten Aufrufen nicht ohne `--force` verändert.
 
 ## Archive
 
