@@ -8,7 +8,9 @@ eine unverbindliche Empfehlung strikt von der tatsächlichen Konvertierung.
 goarchive modernize scan ./altbestand
 ```
 
-Der Scan verändert nichts. Er weist je Formatgruppe aus:
+Der Scan verändert nichts. In der ersten Zeile zeigt er außerdem die wirksam
+aufgelöste Policy mit Profil, Kompressionslevel, Videoziel sowie der Anzahl
+eigener Regeln und Ausschlüsse. Danach weist er je Formatgruppe aus:
 
 - Kategorie, erkanntes Format und Medientyp,
 - erkannte Video-Codecs, sofern `ffprobe` verfügbar ist,
@@ -260,10 +262,163 @@ für einen ausführbaren Kandidaten fehlt. Rein beratende Regeln werden im
 Verzeichnismodus unverändert kopiert und in den beiden anderen Modi
 übersprungen.
 
-## Regeln überschreiben und Formate ausschließen
+## Policies, Config und einzelne Overrides
 
-Regeln werden als wiederholbare `source=target`-Flags angegeben. Quelle ist das
-erkannte Format, nicht blind die Dateiendung.
+Die vier eingebauten Profile bleiben die sichere und kurze Standardoberfläche.
+Eine benannte eigene Policy ersetzt keinen Convertercode, sondern erweitert
+über `extends` genau eines der eingebauten Profile und überschreibt nur die für
+den eigenen Bestand abweichenden Werte. In einem Policy-Katalog können beliebig
+viele Strategien nebeneinander liegen, beispielsweise ein verlustfreies
+Archivmaster, eine Mac-kompatible Alltagspolicy und maximale Kompression.
+
+Es gibt zwei dauerhafte Varianten:
+
+- eine `modernize`-Sektion in der normalen `.goarchive.yaml` für persönliche
+  Standardwerte;
+- eine eigenständige, portable YAML-Datei über `--policy-file`, beispielsweise
+  für ein bestimmtes Migrationsprojekt oder zur Versionsverwaltung im Team.
+
+Die Auflösung ist deterministisch. Von hoher zu niedriger Priorität gilt:
+
+1. explizite Flags des aktuellen `modernize`-Aufrufs,
+2. die mit `--policy` ausgewählte benannte Policy aus dem aktiven Katalog,
+3. `default_policy` aus dem aktiven Katalog,
+4. das über `extends` referenzierte eingebaute Profil.
+
+Ohne Custom-Policy gilt weiterhin direkt das eingebaute Profil `compatible`
+oder der Wert von `--profile`. Eine explizite Policy-Datei ersetzt den gesamten
+Policy-Katalog der Hauptkonfiguration. Das verhindert, dass eine portable
+Policy unbemerkt von persönlichen Einstellungen eines Rechners abhängt.
+`--profile` kann das `extends` der ausgewählten Policy für einen einzelnen
+Aufruf überschreiben. Wiederholte `--rule`-Flags ergänzen die aktive Policy und
+überschreiben Regeln mit derselben Quelle. `--exclude-format` ergänzt deren
+Ausschlussliste.
+
+### Policy in `.goarchive.yaml`
+
+```yaml
+modernize:
+  schema_version: 1
+  default_policy: mac-compatible
+  policies:
+    archive-master:
+      extends: archive
+
+    mac-compatible:
+      extends: balanced
+      compression_level: 7
+      video_codec: hevc
+      video_container: mp4
+      rules:
+        wav: flac
+        avi: mp4-hevc
+      exclude_formats:
+        - pdf
+      pdfa_icc_profile: ./profiles/srgb.icc
+      strict_pdfa: false
+
+    maximum-compression:
+      extends: compact
+      compression_level: 9
+      video_codec: av1
+      video_container: mp4
+```
+
+`schema_version` ist in der Hauptkonfiguration optional, aber zur eindeutigen
+Dokumentation empfohlen. `default_policy` wird verwendet, wenn kein `--policy`
+gesetzt ist. Ohne `default_policy` bleiben die Policies verfügbar, werden aber
+nur explizit ausgewählt. Ein relativer `pdfa_icc_profile`-Pfad wird relativ zur
+tatsächlich geladenen Config-Datei aufgelöst.
+
+```bash
+goarchive modernize scan ./wichtige-videos --policy archive-master
+goarchive modernize scan ./alltag --policy mac-compatible
+goarchive modernize scan ./unwichtig --policy maximum-compression
+```
+
+### Eigenständige Policy-Datei
+
+Eine eigenständige Datei verwendet dasselbe Schema an der Wurzel. Hier ist
+`schema_version: 1` verpflichtend:
+
+```yaml
+schema_version: 1
+default_policy: mac-compatible
+policies:
+  archive-master:
+    extends: archive
+
+  mac-compatible:
+    extends: balanced
+    compression_level: 7
+    video_codec: hevc
+    video_container: mp4
+
+  maximum-compression:
+    extends: compact
+    compression_level: 9
+    video_codec: av1
+    video_container: mp4
+```
+
+```bash
+goarchive modernize scan ./bestand \
+  --policy-file ./modernize-policy.yaml \
+  --policy maximum-compression
+
+goarchive modernize run ./bestand \
+  --policy-file ./modernize-policy.yaml \
+  --policy archive-master \
+  --mode suffix
+```
+
+Policy-Dateien werden streng gelesen: unbekannte oder falsch geschriebene
+Felder, eine fehlende/falsche Schema-Version, mehrere YAML-Dokumente und ein
+ungültiger Policy-Name, ein fehlendes `extends`, eine unzulässige
+Codec-/Container-Kombination oder ein Kompressionslevel außerhalb `1..9`
+führen zum Abbruch, bevor der Bestand gescannt oder eine Ausgabe geschrieben
+wird. Hat die Datei kein `default_policy`, muss beim Aufruf `--policy` gesetzt
+sein. Relative ICC-Pfade beziehen sich auf das Verzeichnis der Policy-Datei.
+Ein vollständiges Beispiel liegt als
+[`modernize-policy.example.yaml`](../modernize-policy.example.yaml) im
+Projekt.
+
+| Katalog-Feld | Werte | Wirkung |
+| --- | --- | --- |
+| `schema_version` | `1` | Version des deklarativen Policy-Schemas; in separaten Dateien Pflicht |
+| `default_policy` | definierter Policy-Name | Auswahl ohne `--policy`; in separaten Dateien alternativ explizites `--policy` |
+| `policies` | Mapping `name: policy` | Beliebig viele benannte Custom-Policies |
+
+Policy-Namen verwenden Buchstaben, Ziffern, Punkt, Unterstrich und Bindestrich,
+beginnen mit einem alphanumerischen Zeichen und sind case-sensitive. Die vier
+eingebauten Profilnamen sind als Policy-Namen reserviert, damit `--profile`
+und `--policy` eindeutig bleiben.
+
+| Feld einer benannten Policy | Werte | Wirkung |
+| --- | --- | --- |
+| `extends` | `compatible`, `archive`, `balanced`, `compact` | Verpflichtendes eingebautes Basisprofil |
+| `compression_level` | `1..9` | Lossy-Stärke für Video und `compact`-Bilder; erzwingt bei Video Neukodierung |
+| `video_codec` | `h264`, `hevc`, `av1`, `ffv1` | Codec-Override für Videos |
+| `video_container` | `mp4`, `webm`, `mkv` | Container-Override; Kombination wird fachlich validiert |
+| `rules` | Mapping `quelle: ziel` | Zielpreset je inhaltsbasiert erkanntem Quellformat |
+| `exclude_formats` | Liste | Formate vollständig von Empfehlung und Konvertierung ausnehmen |
+| `pdfa_icc_profile` | Dateipfad | Explizites sRGB-ICC-Profil für PDF/A |
+| `strict_pdfa` | `true`/`false` | veraPDF als zwingende zweite Prüfung ein- oder ausschalten |
+
+`extends` verweist absichtlich nur auf eingebaute Profile, nicht auf eine
+andere Custom-Policy. Damit gibt es keine mehrstufigen, schwer
+nachzuvollziehenden Vererbungsketten oder Zyklen.
+
+Ausgabemodus, Zielpfad, Suffix, Reportpfad und die Bestätigung `--yes` gehören
+absichtlich nicht in eine Policy. Damit kann das Laden einer fremden Policy
+weder Originale ersetzen noch einen Zielort festlegen. Policies enthalten auch
+keine freien Shell-, FFmpeg- oder Ghostscript-Argumente; sie können nur
+Converter auswählen, die GoArchive registriert und validiert hat.
+
+### Regeln per Flag überschreiben
+
+Für einmalige Abweichungen bleibt `--rule source=target` verfügbar. Quelle ist
+das erkannte Format, nicht blind die Dateiendung:
 
 ```bash
 goarchive modernize scan ./bestand \
@@ -277,15 +432,15 @@ Unterstützte Zielnamen und Aliase sind:
 - `png`, `webp`, `flac`,
 - `m4a` oder `aac` für `m4a-aac`,
 - `mp4`, `h264` oder `avc` für `mp4-h264` bei Video,
-- `h265` oder `hevc` für `mp4-hevc`,
+- `h265`, `hevc` oder `mp4-hevc` für HEVC in MP4,
 - `mp4-av1` für AV1 im MP4-Container,
 - `mkv` oder `ffv1` für `mkv-ffv1`,
 - `webm` oder `av1` für `webm-av1`,
 - `pdf`, `pdf-a` oder `pdfa` für `pdfa-2b`.
 
-Ein unbekanntes oder für den Quellmedientyp nicht registriertes Ziel ist ein
-Fehler. Die Regelauflösung ist vom CLI-Code getrennt, sodass dieselben
-Regelwerte später direkt aus der YAML-Konfiguration gebunden werden können.
+Ein unbekanntes oder für den tatsächlich erkannten Quellmedientyp nicht
+registriertes Ziel ist ein Fehler. Ein Formatausschluss hat Vorrang vor einer
+Regel für dasselbe Quellformat.
 
 ## Ausgabemodi
 
@@ -361,9 +516,12 @@ gelöscht.
 
 ## Provenance
 
-Der JSON-Bericht enthält:
+Der JSON-Bericht verwendet Schema 3 und enthält:
 
 - Schema-, Tool-, Profil- und Modusversion,
+- Name und eingebautes Basisprofil der ausgewählten Policy sowie die effektiv
+  aufgelösten Werte für Kompressionslevel, Videoziel, Regeln, Ausschlüsse,
+  expliziten ICC-Pfad und PDF/A-Strict-Modus,
 - Quellen und Statistiken,
 - Operation `convert` oder `copy`,
 - absolute Quell- und Zielpfade,

@@ -69,6 +69,79 @@ Konfigurationsdatei aufgelöst. Wird keine Datei geladen, ist das aktuelle
 Arbeitsverzeichnis die Basis. Dasselbe gilt für `working_dir`; S3-Uploads und
 -Downloads verwenden dieses Verzeichnis für temporär gespulte Objekte.
 
+## Modernize-Policy
+
+Mehrere persönliche Strategien für `modernize scan` und `modernize run` können
+als benannte Policies in einer optionalen `modernize`-Sektion gespeichert
+werden:
+
+```yaml
+modernize:
+  schema_version: 1
+  default_policy: mac-compatible
+  policies:
+    archive-master:
+      extends: archive
+
+    mac-compatible:
+      extends: balanced
+      compression_level: 7
+      video_codec: hevc
+      video_container: mp4
+      rules:
+        wav: flac
+        avi: mp4-hevc
+      exclude_formats:
+        - pdf
+      pdfa_icc_profile: ./profiles/srgb.icc
+      strict_pdfa: false
+
+    maximum-compression:
+      extends: compact
+      compression_level: 9
+      video_codec: av1
+      video_container: mp4
+```
+
+Die Hauptkonfiguration wird exakt dekodiert. Unbekannte oder veraltete Felder
+wie ein direkt unter `modernize` stehendes `profile` werden deshalb als Fehler
+gemeldet, statt unbemerkt ignoriert zu werden.
+
+| Katalog-Feld | Standard | Bedeutung |
+| --- | --- | --- |
+| `schema_version` | optional | Policy-Schema; aktuell `1` |
+| `default_policy` | keine Custom-Policy | Benannte Standardauswahl ohne `--policy` |
+| `policies` | keine | Mapping beliebig vieler Policy-Namen auf deren Einstellungen |
+
+| Policy-Feld | Standard | Bedeutung |
+| --- | --- | --- |
+| `extends` | Pflicht | Eingebautes Basisprofil: `compatible`, `archive`, `balanced` oder `compact` |
+| `compression_level` | `5` | Lossy-Kompressionsstärke `1..9` |
+| `video_codec` | Profildefault | `h264`, `hevc`, `av1` oder `ffv1` |
+| `video_container` | Profildefault | `mp4`, `webm` oder `mkv` |
+| `rules` | keine | Mapping vom erkannten Quellformat auf ein registriertes Zielpreset |
+| `exclude_formats` | keine | Vollständig ignorierte erkannte Formate |
+| `pdfa_icc_profile` | automatische Suche | sRGB-ICC-Profil für PDF/A |
+| `strict_pdfa` | `false` | Formale veraPDF-Prüfung verlangen |
+
+Relative ICC-Pfade werden relativ zur geladenen `.goarchive.yaml` aufgelöst.
+Die Standardpolicy kann pro Aufruf über `--policy <name>` gewechselt werden.
+Ohne `default_policy` gilt weiterhin das eingebaute Profil `compatible`, bis
+eine Custom-Policy explizit gewählt wird. `extends` darf nur auf ein
+eingebautes Profil zeigen; Custom-Policies erben nicht voneinander.
+
+Basisprofil, Videoziel und Regeln beeinflussen nur die Formatauswahl. Destruktive
+oder ortsabhängige Laufparameter wie `mode`, `target`, `suffix`, `report` und
+`yes` sind absichtlich nicht konfigurierbar und müssen beim jeweiligen Run
+angegeben werden.
+
+Für projektbezogene oder versionierte Policies kann stattdessen eine separate
+Datei mit `--policy-file` geladen werden. Diese enthält ebenfalls mehrere
+Policies und ersetzt den obigen Katalog für den Aufruf vollständig;
+`--policy` wählt daraus einen Namen und CLI-Flags haben weiterhin Vorrang. Das
+eigenständige Schema, die genaue Priorität und alle Regelziele beschreibt die
+[Modernisierungsdokumentation](modernization.md#policies-config-und-einzelne-overrides).
+
 ## Repository-Einstellungen
 
 | Feld | Pflicht | Beschreibung |
@@ -163,6 +236,12 @@ werden:
 ```bash
 goarchive config
 ```
+
+Die Ausgabe nennt neben Repository-Anzahl und globalen Werten auch die Anzahl
+definierter Policies, die Standardpolicy, deren Basisprofil,
+Kompressionslevel sowie Regel- und Ausschlussanzahl. Eine nur für einen einzelnen Aufruf über
+`--policy-file` geladene Datei erscheint dort nicht; deren vollständig
+aufgelöste Werte zeigt `modernize scan` in seiner ersten Ausgabezeile.
 
 ## Konfiguration über die CLI ändern
 

@@ -83,7 +83,7 @@ func NewRootCmdWithServices(out, errOut io.Writer, services app.Services) *cobra
 		newConfigCmd(func() appconfig.Config { return cfg }),
 		newInspectCmd(services.Inspector, ui),
 		newInventoryCmd(services.Inventory, ui),
-		newModernizeCmd(services.Modernizer, ui),
+		newModernizeCmd(services.Modernizer, func() appconfig.Config { return cfg }, ui),
 		newRepositoryCmd(services.Repositories, func() appconfig.Config { return cfg }, ui),
 		newRestoreCmd(services.Archives, func() appconfig.Config { return cfg }, ui),
 		newVersionCmd(),

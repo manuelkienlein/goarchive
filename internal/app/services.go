@@ -220,12 +220,13 @@ type InventoryService interface {
 
 type ModernizeRequest struct {
 	Paths            []string
+	PolicyName       string
 	Profile          string
 	Mode             string
 	TargetDir        string
 	Suffix           string
 	ReportPath       string
-	Rules            []string
+	Rules            map[string]string
 	ExcludeFormats   []string
 	PDFICCProfile    string
 	StrictPDFA       bool
@@ -249,6 +250,7 @@ type ModernizeResult struct {
 }
 
 type ModernizePlan struct {
+	Policy          ModernizePolicySummary
 	ScannedFiles    int64
 	ScannedBytes    int64
 	Candidates      int64
@@ -259,6 +261,21 @@ type ModernizePlan struct {
 	Unknown         int64
 	Excluded        int64
 	Recommendations []ModernizeRecommendation
+}
+
+// ModernizePolicySummary describes the fully resolved policy used by a scan
+// or run. It records built-in defaults as well as configuration, policy-file,
+// and command-line overrides without exposing converter implementation details.
+type ModernizePolicySummary struct {
+	Name             string
+	Profile          string
+	CompressionLevel int
+	VideoCodec       string
+	VideoContainer   string
+	Rules            map[string]string
+	ExcludeFormats   []string
+	PDFAICCProfile   string
+	StrictPDFA       bool
 }
 
 type ModernizeRecommendation struct {

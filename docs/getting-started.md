@@ -146,6 +146,7 @@ untersucht werden:
   --output ./large-duplicate-pngs.csv
 ./bin/goarchive inventory compare ./old.csv ./new.csv --output ./inventory-changes.csv
 ./bin/goarchive modernize scan ./photos
+./bin/goarchive modernize scan ./videos --policy-file ./modernize-policy.yaml
 ```
 
 `--checksums` liest den vollständigen Dateiinhalt und kann bei großen
@@ -192,6 +193,43 @@ HEVC/AAC für bessere Kompression, `--profile compact` AV1/Opus.
 `compact` die WebP-Konvertierung statischer Bilder; Standard ist `5`. Codec und
 Container lassen sich unabhängig vom Profil wählen. Für aktuelle Macs ist
 beispielsweise `--video-codec hevc --video-container mp4` geeignet.
+Häufig verwendete Einstellungen lassen sich als mehrere benannte Policies in
+der `modernize`-Sektion von `.goarchive.yaml` speichern. Ein eigenständiger
+Katalog mit verpflichtendem `schema_version: 1` wird über `--policy-file`
+geladen:
+
+```yaml
+schema_version: 1
+default_policy: mac-compatible
+policies:
+  archive-master:
+    extends: archive
+  mac-compatible:
+    extends: balanced
+    compression_level: 7
+    video_codec: hevc
+    video_container: mp4
+    rules:
+      wav: flac
+  maximum-compression:
+    extends: compact
+    compression_level: 9
+    video_codec: av1
+    video_container: mp4
+```
+
+```bash
+./bin/goarchive modernize run ./medien \
+  --policy-file ./modernize-policy.yaml \
+  --policy mac-compatible \
+  --mode suffix
+```
+
+`default_policy` gilt ohne Auswahl; `--policy` wechselt auf eine andere
+benannte Strategie. Jede Policy erweitert über `extends` genau ein eingebautes
+Profil. Flags überschreiben anschließend einzelne Werte. Eine explizite
+Policy-Datei ersetzt den Policy-Katalog der normalen Config, damit das Ergebnis
+nicht von lokalen persönlichen Defaults abhängt.
 Mit `--mode suffix` entstehen Kopien wie `video_archive.mp4`;
 `--mode replace --yes` ersetzt Quellen erst nach vollständigem Staging und
 Validierung. PDF/A

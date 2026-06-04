@@ -23,6 +23,7 @@ type Config struct {
 	WorkingDir         string                      `mapstructure:"working_dir" yaml:"working_dir,omitempty"`
 	SelectedRepository string                      `mapstructure:"repository" yaml:"-"`
 	DefaultRepository  string                      `mapstructure:"default_repository" yaml:"default_repository,omitempty"`
+	Modernize          ModernizeConfig             `mapstructure:"modernize" yaml:"modernize,omitempty"`
 	Repositories       map[string]RepositoryConfig `mapstructure:"repositories" yaml:"repositories,omitempty"`
 
 	// ConfigFile is the file Viper actually read. It is empty when no file was
@@ -96,7 +97,7 @@ func Load(configFile string, flags *pflag.FlagSet) (Config, error) {
 	}
 
 	var cfg Config
-	if err := v.Unmarshal(&cfg); err != nil {
+	if err := v.UnmarshalExact(&cfg); err != nil {
 		return Config{}, fmt.Errorf("decode config: %w", err)
 	}
 
@@ -137,6 +138,9 @@ func (c Config) Validate() error {
 		if _, ok := c.Repositories[c.DefaultRepository]; !ok {
 			return fmt.Errorf("default_repository %q is not defined", c.DefaultRepository)
 		}
+	}
+	if err := c.Modernize.validate(false); err != nil {
+		return fmt.Errorf("modernize: %w", err)
 	}
 
 	for name, repository := range c.Repositories {
