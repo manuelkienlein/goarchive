@@ -267,6 +267,22 @@ func TestInventoryFilePickerCanSelectDirectory(t *testing.T) {
 	}
 }
 
+func TestInventoryTraversalSelectionsRoundTrip(t *testing.T) {
+	options := inventoryOptions{followSymlinks: true, ignoreHidden: true}
+	selected := inventoryTraversalSelections(&options)
+	if got := strings.Join(selected, ","); got != "follow-symlinks,ignore-hidden" {
+		t.Fatalf("selected traversal options = %q", got)
+	}
+
+	applyInventoryTraversalSelections(&options, []string{inventoryTraversalIgnoreHidden})
+	if options.followSymlinks || !options.ignoreHidden {
+		t.Errorf("applied traversal options = follow:%t hidden:%t", options.followSymlinks, options.ignoreHidden)
+	}
+	if summary := inventoryTraversalSummary(nil); summary != "default" {
+		t.Errorf("empty traversal summary = %q", summary)
+	}
+}
+
 func TestParseInventoryByteSize(t *testing.T) {
 	for input, want := range map[string]int64{
 		"":      0,
