@@ -17,6 +17,7 @@ var ErrNotImplemented = errors.New("feature is scaffolded but not implemented ye
 type Services struct {
 	Archives     ArchiveService
 	Inspector    InspectionService
+	Inventory    InventoryService
 	Modernizer   ModernizationService
 	Repositories RepositoryService
 }
@@ -152,6 +153,49 @@ type FormatGroup struct {
 type InspectionService interface {
 	Statistics(context.Context, InspectRequest) (Statistics, error)
 	Formats(context.Context, InspectRequest) ([]FormatGroup, error)
+}
+
+type InventoryRequest struct {
+	Paths          []string
+	FollowSymlinks bool
+	ExcludePaths   []string
+	Filter         InventoryFilter
+	Progress       progress.Reporter
+}
+
+type InventoryFilter struct {
+	Types          []string
+	MinimumSize    int64
+	MaximumSize    int64
+	DuplicatesOnly bool
+	UniqueOnly     bool
+}
+
+type InventoryEntry struct {
+	Path            string
+	Directory       string
+	Name            string
+	Extension       string
+	Size            int64
+	Type            string
+	Format          string
+	MediaType       string
+	Checksum        string
+	Duplicate       bool
+	DuplicateCopies int
+	ModifiedAt      string
+	Mode            string
+}
+
+type InventoryResult struct {
+	Entries       []InventoryEntry
+	ScannedFiles  int64
+	ScannedBytes  int64
+	ExportedBytes int64
+}
+
+type InventoryService interface {
+	Inventory(context.Context, InventoryRequest) (InventoryResult, error)
 }
 
 type ModernizeRequest struct {

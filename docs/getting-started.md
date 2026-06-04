@@ -141,6 +141,9 @@ untersucht werden:
 ./bin/goarchive inspect stats ./photos ./documents
 ./bin/goarchive inspect stats ./photos --checksums
 ./bin/goarchive inspect formats ./photos
+./bin/goarchive inventory ./photos ./documents --output ./inventory.csv
+./bin/goarchive inventory ./photos --type png --min-size 10MiB --duplicates \
+  --output ./large-duplicate-pngs.csv
 ./bin/goarchive modernize plan ./photos
 ```
 
@@ -153,6 +156,13 @@ Dateizähler. Formaterkennung und Hashing erscheinen als eigene Statusphasen;
 beim Hashing wird die bereits gelesene Datenmenge angezeigt. Der Scanner macht
 dafür keinen zusätzlichen Vorab-Durchlauf, weshalb der zunächst unbekannte
 Gesamtumfang bewusst als Spinner dargestellt wird.
+
+`inventory` erzeugt einen zeilenweisen Dateikatalog mit Pfad, Größe,
+inhaltsbasiertem Format und Medientyp, SHA-256, Duplikatstatus, Änderungszeit
+und Dateimodus. Ohne Pfad und lokale Optionen führt ein Terminal-Wizard durch
+Quellen, Filter und CSV-Ziel. Für Skripte stehen unter anderem `--type`,
+`--min-size`, `--max-size`, `--duplicates`, `--unique` und `--output` bereit.
+Eine vorhandene CSV wird nur mit `--force` ersetzt.
 
 Der erste ausführbare Modernisierungsworkflow konvertiert erkannte BMP-Dateien
 verlustfrei in ein separates Ziel:

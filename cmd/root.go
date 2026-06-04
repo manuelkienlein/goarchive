@@ -25,6 +25,7 @@ func NewRootCmd(out, errOut io.Writer) *cobra.Command {
 	return NewRootCmdWithServices(out, errOut, app.Services{
 		Archives:     archiveservice.NewService(),
 		Inspector:    inspection.New(),
+		Inventory:    inspection.New(),
 		Modernizer:   modernize.New(),
 		Repositories: repomanager.NewService(),
 	})
@@ -81,6 +82,7 @@ func NewRootCmdWithServices(out, errOut io.Writer, services app.Services) *cobra
 		newArchiveCmd(services.Archives, func() appconfig.Config { return cfg }, ui),
 		newConfigCmd(func() appconfig.Config { return cfg }),
 		newInspectCmd(services.Inspector, ui),
+		newInventoryCmd(services.Inventory, ui),
 		newModernizeCmd(services.Modernizer, ui),
 		newRepositoryCmd(services.Repositories, func() appconfig.Config { return cfg }, ui),
 		newRestoreCmd(services.Archives, func() appconfig.Config { return cfg }, ui),

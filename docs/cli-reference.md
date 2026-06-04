@@ -145,6 +145,50 @@ Statuszeilen mit laufenden Eintrags- beziehungsweise Dateizählern.
 | --- | --- |
 | `--follow-symlinks` | Symlinks bei der Traversierung verfolgen |
 
+### `inventory [path]...`
+
+Durchsucht Dateien und Verzeichnisbäume rekursiv, erkennt Formate anhand des
+Inhalts, berechnet SHA-256 und schreibt das gefilterte Ergebnis als CSV. Jede
+Zeile enthält absoluten Pfad, Verzeichnis, Dateiname, Endung, Größe, Typ,
+Format, Medientyp, Prüfsumme, Duplikatstatus, Anzahl identischer Kopien,
+Änderungszeit und Dateimodus.
+
+```bash
+goarchive inventory ./photos ./documents --output inventory.csv
+goarchive inventory ./photos --type png --min-size 10MiB --duplicates \
+  --output large-duplicate-pngs.csv
+```
+
+`--type` vergleicht ohne Beachtung der Groß-/Kleinschreibung mit erkanntem
+Format (`png`), Typkategorie (`image`), Medientyp (`image/png`) oder Endung
+(`.png`). Mehrere Werte sind durch wiederholte Flags oder Kommas möglich und
+werden als Alternativen behandelt. Größenfilter werden mit den übrigen Filtern
+kombiniert. `MB` verwendet dezimale, `MiB` binäre Einheiten.
+
+Duplikate werden vor dem Filtern über den vollständigen gescannten Bestand
+bestimmt. Daher werden alle Kopien derselben SHA-256-Gruppe mit `duplicate=true`
+und derselben `duplicate_copies`-Anzahl ausgegeben. Reguläre Dateien werden
+standardmäßig unabhängig von ihrer Endung vollständig gehasht; Symlinks werden
+nur mit `--follow-symlinks` verfolgt.
+
+| Option | Standard | Bedeutung |
+| --- | --- | --- |
+| `--output`, `-o <datei>` | `inventory.csv` | CSV-Ziel; `-` schreibt CSV auf Standardausgabe |
+| `--type`, `-t <wert>` | alle | Format, Kategorie, Medientyp oder Endung filtern; wiederholbar |
+| `--min-size <größe>` | keiner | Dateien ab dieser Größe exportieren |
+| `--max-size <größe>` | keiner | Dateien bis zu dieser Größe exportieren |
+| `--duplicates` | `false` | Nur Dateien aus Duplikatgruppen exportieren |
+| `--unique` | `false` | Nur Dateien ohne identische Kopie exportieren |
+| `--follow-symlinks` | `false` | Symbolische Links verfolgen |
+| `--force`, `-f` | `false` | Vorhandene Ziel-CSV ersetzen |
+
+Ohne Pfade und lokale Optionen startet in einem interaktiven Terminal ein
+Charm-Wizard für eine primäre und zusätzliche Quellen, Typ- und Größenfilter,
+Duplikatmodus, Symlink-Verhalten und CSV-Ziel. In nicht-interaktiven Aufrufen
+oder wenn nur Optionen angegeben werden, ist das aktuelle Verzeichnis die
+Standardquelle. Eine existierende Ziel-CSV wird bei direkten Aufrufen nicht
+ohne `--force` verändert.
+
 ## Archive
 
 ### `archive create [path]...`

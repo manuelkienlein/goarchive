@@ -1,0 +1,279 @@
+package cmd
+
+import (
+	"encoding/csv"
+	"errors"
+	"fmt"
+	"io"
+	"math"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strconv"
+	"strings"
+
+	"GoArchive/internal/app"
+
+	"github.com/spf13/cobra"
+)
+
+type inventoryOptions struct {
+	output         string
+	types          []string
+	minimumSize    string
+	maximumSize    string
+	duplicatesOnly bool
+	uniqueOnly     bool
+	followSymlinks bool
+	force          bool
+}
+
+func newInventoryCmd(service app.InventoryService, ui *uiOptions) *cobra.Command {
+	options := inventoryOptions{output: "inventory.csv"}
+	command := &cobra.Command{
+		Use:     "inventory [path]...",
+		Aliases: []string{"inv"},
+		Short:   "Catalog and filter files as CSV",
+		Args:    cobra.ArbitraryArgs,
+		RunE: func(cmd *cobra.Command, paths []string) error {
+			if service == nil {
+				return pendingFeature("inventory")
+			}
+
+			if len(paths) == 0 && !inventoryFlagsChanged(cmd) && ui.canPrompt(cmd) {
+				var err error
+				paths, err = runInventoryWizard(cmd, ui, &options)
+				if err != nil {
+					return err
+				}
+			}
+			if len(paths) == 0 {
+				paths = []string{"."}
+			}
+
+			minimumSize, err := parseInventoryByteSize(options.minimumSize)
+			if err != nil {
+				return fmt.Errorf("parse --min-size: %w", err)
+			}
+			maximumSize, err := parseInventoryByteSize(options.maximumSize)
+			if err != nil {
+				return fmt.Errorf("parse --max-size: %w", err)
+			}
+			if maximumSize > 0 && minimumSize > maximumSize {
+				return fmt.Errorf("--min-size cannot exceed --max-size")
+			}
+
+			outputPath := options.output
+			var excluded []string
+			if outputPath != "-" {
+				outputPath, err = filepath.Abs(outputPath)
+				if err != nil {
+					return fmt.Errorf("resolve output path: %w", err)
+				}
+				if err := validateInventoryDestination(outputPath, options.force); err != nil {
+					return err
+				}
+				excluded = []string{outputPath}
+			}
+
+			progressRun := startProgress(cmd, ui)
+			defer progressRun.Stop()
+			result, err := service.Inventory(progressRun.Context(), app.InventoryRequest{
+				Paths:          paths,
+				FollowSymlinks: options.followSymlinks,
+				ExcludePaths:   excluded,
+				Filter: app.InventoryFilter{
+					Types:          options.types,
+					MinimumSize:    minimumSize,
+					MaximumSize:    maximumSize,
+					DuplicatesOnly: options.duplicatesOnly,
+					UniqueOnly:     options.uniqueOnly,
+				},
+				Progress: progressRun.Reporter(),
+			})
+			progressRun.Stop()
+			if err != nil {
+				return fmt.Errorf("build inventory: %w", err)
+			}
+
+			if outputPath == "-" {
+				if err := writeInventoryCSV(cmd.OutOrStdout(), result.Entries); err != nil {
+					return err
+				}
+				_, err = fmt.Fprintf(
+					cmd.ErrOrStderr(),
+					"Exported %d of %d files (%s) to stdout\n",
+					len(result.Entries), result.ScannedFiles, humanBytes(result.ExportedBytes),
+				)
+				return err
+			}
+
+			if err := writeInventoryCSVFile(outputPath, result.Entries, options.force); err != nil {
+				return err
+			}
+			_, err = fmt.Fprintf(
+				cmd.OutOrStdout(),
+				"Exported %d of %d files (%s of %s) to %s\n",
+				len(result.Entries), result.ScannedFiles,
+				humanBytes(result.ExportedBytes), humanBytes(result.ScannedBytes), outputPath,
+			)
+			return err
+		},
+	}
+
+	flags := command.Flags()
+	flags.StringVarP(&options.output, "output", "o", "inventory.csv", "CSV output path, or - for stdout")
+	flags.StringSliceVarP(&options.types, "type", "t", nil, "file type, format, extension, or media type (repeatable)")
+	flags.StringVar(&options.minimumSize, "min-size", "", "minimum file size, for example 10MiB")
+	flags.StringVar(&options.maximumSize, "max-size", "", "maximum file size, for example 1GiB")
+	flags.BoolVar(&options.duplicatesOnly, "duplicates", false, "export only files whose SHA-256 occurs more than once")
+	flags.BoolVar(&options.uniqueOnly, "unique", false, "export only files whose SHA-256 occurs once")
+	flags.BoolVar(&options.followSymlinks, "follow-symlinks", false, "follow symbolic links")
+	flags.BoolVarP(&options.force, "force", "f", false, "replace an existing output file")
+	command.MarkFlagsMutuallyExclusive("duplicates", "unique")
+	return command
+}
+
+func inventoryFlagsChanged(command *cobra.Command) bool {
+	for _, name := range []string{
+		"output", "type", "min-size", "max-size", "duplicates", "unique", "follow-symlinks", "force",
+	} {
+		if command.Flags().Changed(name) {
+			return true
+		}
+	}
+	return false
+}
+
+func writeInventoryCSV(writer io.Writer, entries []app.InventoryEntry) error {
+	csvWriter := csv.NewWriter(writer)
+	header := []string{
+		"path", "directory", "name", "extension", "size_bytes", "size_human",
+		"type", "format", "media_type", "checksum_algorithm", "checksum",
+		"duplicate", "duplicate_copies", "modified_at", "mode",
+	}
+	if err := csvWriter.Write(header); err != nil {
+		return fmt.Errorf("write CSV header: %w", err)
+	}
+	for _, entry := range entries {
+		record := []string{
+			entry.Path,
+			entry.Directory,
+			entry.Name,
+			entry.Extension,
+			strconv.FormatInt(entry.Size, 10),
+			humanBytes(entry.Size),
+			entry.Type,
+			entry.Format,
+			entry.MediaType,
+			"sha256",
+			entry.Checksum,
+			strconv.FormatBool(entry.Duplicate),
+			strconv.Itoa(entry.DuplicateCopies),
+			entry.ModifiedAt,
+			entry.Mode,
+		}
+		if err := csvWriter.Write(record); err != nil {
+			return fmt.Errorf("write CSV record for %q: %w", entry.Path, err)
+		}
+	}
+	csvWriter.Flush()
+	if err := csvWriter.Error(); err != nil {
+		return fmt.Errorf("flush CSV: %w", err)
+	}
+	return nil
+}
+
+func writeInventoryCSVFile(path string, entries []app.InventoryEntry, force bool) (returnErr error) {
+	if err := validateInventoryDestination(path, force); err != nil {
+		return err
+	}
+	existed := false
+	if _, err := os.Lstat(path); err == nil {
+		existed = true
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("inspect output file %q: %w", path, err)
+	}
+
+	flags := os.O_WRONLY | os.O_CREATE
+	if force {
+		flags |= os.O_TRUNC
+	} else {
+		flags |= os.O_EXCL
+	}
+	file, err := os.OpenFile(path, flags, 0o644)
+	if err != nil {
+		if errors.Is(err, os.ErrExist) {
+			return fmt.Errorf("output file %q already exists; use --force to replace it", path)
+		}
+		return fmt.Errorf("create output file %q: %w", path, err)
+	}
+	created := !existed
+	defer func() {
+		if err := file.Close(); returnErr == nil && err != nil {
+			returnErr = fmt.Errorf("close output file %q: %w", path, err)
+		}
+		if returnErr != nil && created {
+			_ = os.Remove(path)
+		}
+	}()
+	if err := writeInventoryCSV(file, entries); err != nil {
+		return err
+	}
+	if err := file.Sync(); err != nil {
+		return fmt.Errorf("sync output file %q: %w", path, err)
+	}
+	return nil
+}
+
+func validateInventoryDestination(path string, force bool) error {
+	parent, err := os.Stat(filepath.Dir(path))
+	if err != nil {
+		return fmt.Errorf("inspect output directory for %q: %w", path, err)
+	}
+	if !parent.IsDir() {
+		return fmt.Errorf("output parent for %q is not a directory", path)
+	}
+
+	info, err := os.Lstat(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("inspect output file %q: %w", path, err)
+	}
+	if info.Mode()&os.ModeSymlink != 0 || !info.Mode().IsRegular() {
+		return fmt.Errorf("output path %q is not a regular file", path)
+	}
+	if !force {
+		return fmt.Errorf("output file %q already exists; use --force to replace it", path)
+	}
+	return nil
+}
+
+var inventoryByteSizePattern = regexp.MustCompile(`^([0-9]+(?:\.[0-9]+)?)\s*([kmgtpe]?i?b)?$`)
+
+func parseInventoryByteSize(value string) (int64, error) {
+	value = strings.ToLower(strings.TrimSpace(value))
+	if value == "" {
+		return 0, nil
+	}
+	matches := inventoryByteSizePattern.FindStringSubmatch(value)
+	if matches == nil {
+		return 0, fmt.Errorf("invalid byte size %q", value)
+	}
+	number, err := strconv.ParseFloat(matches[1], 64)
+	if err != nil {
+		return 0, fmt.Errorf("invalid byte size %q: %w", value, err)
+	}
+	multipliers := map[string]float64{
+		"": 1, "b": 1,
+		"kb": 1e3, "mb": 1e6, "gb": 1e9, "tb": 1e12, "pb": 1e15, "eb": 1e18,
+		"kib": 1 << 10, "mib": 1 << 20, "gib": 1 << 30, "tib": 1 << 40, "pib": 1 << 50, "eib": 1 << 60,
+	}
+	bytes := number * multipliers[matches[2]]
+	if bytes < 0 || bytes > math.MaxInt64 {
+		return 0, fmt.Errorf("byte size %q is outside the supported range", value)
+	}
+	return int64(bytes), nil
+}
