@@ -437,7 +437,15 @@ func TestInspectStatsCommandUsesLocalService(t *testing.T) {
 
 func TestModernizePlanCommandUsesPolicyService(t *testing.T) {
 	directory := t.TempDir()
-	if err := os.WriteFile(filepath.Join(directory, "legacy.bmp"), append([]byte("BM"), make([]byte, 64)...), 0o600); err != nil {
+	bmpFile, err := os.Create(filepath.Join(directory, "legacy.bmp"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := bmp.Encode(bmpFile, image.NewNRGBA(image.Rect(0, 0, 1, 1))); err != nil {
+		bmpFile.Close()
+		t.Fatal(err)
+	}
+	if err := bmpFile.Close(); err != nil {
 		t.Fatal(err)
 	}
 	wav := append([]byte("RIFF"), []byte{0x04, 0x00, 0x00, 0x00}...)

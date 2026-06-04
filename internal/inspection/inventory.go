@@ -77,7 +77,7 @@ func (*Service) Inventory(ctx context.Context, request app.InventoryRequest) (ap
 			Extension:  fileExtension(filePath),
 			Size:       info.Size(),
 			Type:       mediaCategory(detected.MediaType),
-			Format:     detected.Name,
+			Format:     detected.Format,
 			MediaType:  detected.MediaType,
 			Checksum:   checksum,
 			ModifiedAt: info.ModTime().UTC().Format("2006-01-02T15:04:05.999999999Z07:00"),

@@ -164,7 +164,7 @@ func (service *Service) inventoryConversions(ctx context.Context, request app.Mo
 			return err
 		}
 		detectTracker.Add(1)
-		selected, exists := defaultPolicies[detected.Name]
+		selected, exists := policyForMediaType(detected.MediaType)
 		if !exists {
 			skipped++
 			return nil
@@ -173,10 +173,10 @@ func (service *Service) inventoryConversions(ctx context.Context, request app.Mo
 		if override != "" {
 			targetFormat = override
 		}
-		selectedConverter, exists := service.converters[converterKey{source: detected.Name, target: targetFormat}]
+		selectedConverter, exists := service.converters[converterKey{sourceMediaType: detected.MediaType, targetFormat: targetFormat}]
 		if !exists {
 			if override != "" {
-				return fmt.Errorf("no converter is registered for %s -> %s", detected.Name, targetFormat)
+				return fmt.Errorf("no converter is registered for %s -> %s", detected.Format, targetFormat)
 			}
 			skipped++
 			return nil
@@ -196,7 +196,7 @@ func (service *Service) inventoryConversions(ctx context.Context, request app.Mo
 			sourcePath:     filePath,
 			targetRelative: filepath.ToSlash(collisionKey),
 			info:           info,
-			sourceFormat:   detected.Name,
+			sourceFormat:   detected.Format,
 			targetFormat:   targetFormat,
 			converter:      selectedConverter,
 		})

@@ -20,15 +20,15 @@ type converter interface {
 }
 
 type converterKey struct {
-	source string
-	target string
+	sourceMediaType string
+	targetFormat    string
 }
 
 type converterRegistry map[converterKey]converter
 
 func defaultConverters() converterRegistry {
 	return converterRegistry{
-		{source: "bmp", target: "png"}: bmpPNGConverter{},
+		{sourceMediaType: "image/bmp", targetFormat: "png"}: bmpPNGConverter{},
 	}
 }
 

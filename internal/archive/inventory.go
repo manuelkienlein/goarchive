@@ -91,7 +91,7 @@ func inventorySources(ctx context.Context, inputs []string, repositoryRoot strin
 				if err != nil {
 					return err
 				}
-				value.Format = detected.Name
+				value.Format = detected.Format
 				value.MediaType = detected.MediaType
 				result.statistics.Files++
 				result.statistics.Bytes += info.Size()
