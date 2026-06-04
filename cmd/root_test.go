@@ -470,21 +470,27 @@ func TestModernizePlanCommandUsesPolicyService(t *testing.T) {
 	}
 }
 
-func TestModernizeHelpListsProfilesAndCompactCompressionLevel(t *testing.T) {
+func TestModernizeHelpListsProfilesAndManualVideoOptions(t *testing.T) {
 	var stdout, stderr bytes.Buffer
 	root := NewRootCmd(&stdout, &stderr)
 	root.SetArgs([]string{"modernize", "scan", "--help"})
 	if err := root.Execute(); err != nil {
 		t.Fatalf("modernize help error = %v; stderr = %q", err, stderr.String())
 	}
-	for _, want := range []string{"compatible, archive, balanced, or compact", "--compression-level", "higher is smaller and more lossy"} {
+	for _, want := range []string{
+		"compatible, archive, balanced, or compact",
+		"--compression-level",
+		"higher is smaller and more lossy",
+		"--video-codec",
+		"--video-container",
+	} {
 		if !strings.Contains(stdout.String(), want) {
 			t.Errorf("help output %q does not contain %q", stdout.String(), want)
 		}
 	}
 }
 
-func TestModernizeRejectsInvalidCompactCompressionFlags(t *testing.T) {
+func TestModernizeRejectsInvalidCompressionFlags(t *testing.T) {
 	for _, arguments := range [][]string{
 		{"modernize", "scan", "unused", "--profile", "compact", "--compression-level", "0"},
 		{"modernize", "scan", "unused", "--profile", "compact", "--compression-level", "10"},
@@ -492,6 +498,20 @@ func TestModernizeRejectsInvalidCompactCompressionFlags(t *testing.T) {
 		root := NewRootCmd(&bytes.Buffer{}, &bytes.Buffer{})
 		root.SetArgs(arguments)
 		if err := root.Execute(); err == nil || !strings.Contains(err.Error(), "between 1 and 9") {
+			t.Errorf("arguments %v error = %v", arguments, err)
+		}
+	}
+}
+
+func TestModernizeRejectsInvalidVideoOptionCombinations(t *testing.T) {
+	for _, arguments := range [][]string{
+		{"modernize", "scan", "unused", "--video-codec", "hevc", "--video-container", "webm"},
+		{"modernize", "scan", "unused", "--video-codec", "ffv1", "--video-container", "mp4"},
+		{"modernize", "scan", "unused", "--profile", "archive", "--compression-level", "7"},
+	} {
+		root := NewRootCmd(&bytes.Buffer{}, &bytes.Buffer{})
+		root.SetArgs(arguments)
+		if err := root.Execute(); err == nil || !strings.Contains(err.Error(), "cannot be used") {
 			t.Errorf("arguments %v error = %v", arguments, err)
 		}
 	}

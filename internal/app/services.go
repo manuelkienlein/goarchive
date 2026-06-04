@@ -230,6 +230,8 @@ type ModernizeRequest struct {
 	PDFICCProfile    string
 	StrictPDFA       bool
 	CompressionLevel int
+	VideoCodec       string
+	VideoContainer   string
 	ToolVersion      string
 	Confirmed        bool
 	FollowSymlinks   bool

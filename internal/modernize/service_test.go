@@ -103,6 +103,82 @@ func TestVideoProfilesKeepArchivalAndMassConversionDistinct(t *testing.T) {
 	}
 }
 
+func TestVideoOptionsKeepProfileDefaultsAndAllowManualTargets(t *testing.T) {
+	for _, test := range []struct {
+		profile   string
+		codec     string
+		container string
+	}{
+		{profile: ProfileCompatible, codec: VideoCodecH264, container: VideoContainerMP4},
+		{profile: ProfileBalanced, codec: VideoCodecHEVC, container: VideoContainerMP4},
+		{profile: ProfileCompact, codec: VideoCodecAV1, container: VideoContainerWebM},
+		{profile: ProfileArchive, codec: VideoCodecFFV1, container: VideoContainerMKV},
+	} {
+		options, err := resolveVideoOptions(test.profile, "", "", false)
+		if err != nil || options.codec != test.codec || options.container != test.container || options.manual {
+			t.Errorf("%s defaults = %#v, %v", test.profile, options, err)
+		}
+	}
+
+	hevc, err := resolveVideoOptions(ProfileCompatible, "h265", "mp4", true)
+	if err != nil || hevc.codec != VideoCodecHEVC || hevc.container != VideoContainerMP4 || !hevc.manual || !hevc.compressionExplicit {
+		t.Fatalf("manual HEVC options = %#v, %v", hevc, err)
+	}
+	compactMP4, err := resolveVideoOptions(ProfileCompact, "", "mp4", false)
+	if err != nil || compactMP4.targetProfile() != "mp4-av1" || !compactMP4.manual {
+		t.Fatalf("compact MP4 options = %#v, %v", compactMP4, err)
+	}
+	av1Default, err := resolveVideoOptions(ProfileCompatible, "av1", "", false)
+	if err != nil || av1Default.targetProfile() != "webm-av1" {
+		t.Fatalf("AV1 container default = %#v, %v", av1Default, err)
+	}
+	for _, test := range []struct {
+		codec, container string
+		compressed       bool
+	}{
+		{codec: "hevc", container: "webm"},
+		{codec: "ffv1", container: "mp4"},
+		{codec: "ffv1", container: "mkv", compressed: true},
+		{codec: "unknown", container: "mp4"},
+	} {
+		if _, err := resolveVideoOptions(ProfileCompatible, test.codec, test.container, test.compressed); err == nil {
+			t.Errorf("invalid video options codec=%q container=%q compressed=%v were accepted", test.codec, test.container, test.compressed)
+		}
+	}
+}
+
+func TestManualVideoPolicyHonorsCodecContainerAndCompressionIntent(t *testing.T) {
+	legacy := inspection.FileFormat{Format: "avi", MediaType: "video/x-msvideo"}
+	av1MP4 := videoOptions{codec: VideoCodecAV1, container: VideoContainerMP4, manual: true, compressionExplicit: true}
+	selected, found := policyForVideoOptions(av1MP4, legacy, []string{"mpeg4"}, []string{"mp3"})
+	if !found || selected.targetProfile != "mp4-av1" || selected.safety != SafetyLossy {
+		t.Fatalf("AV1 MP4 policy = %#v, found=%v", selected, found)
+	}
+
+	mov := inspection.FileFormat{Format: "mov", MediaType: "video/quicktime"}
+	hevcMP4 := videoOptions{codec: VideoCodecHEVC, container: VideoContainerMP4, manual: true}
+	selected, found = policyForVideoOptions(hevcMP4, mov, []string{"hevc"}, []string{"aac"})
+	if !found || selected.targetProfile != "mp4-copy-hevc" || selected.safety != SafetyLossless {
+		t.Fatalf("HEVC MP4 copy policy = %#v, found=%v", selected, found)
+	}
+
+	hevcMP4.compressionExplicit = true
+	selected, found = policyForVideoOptions(hevcMP4, inspection.FileFormat{Format: "mp4", MediaType: "video/mp4"}, []string{"hevc"}, []string{"aac"})
+	if !found || selected.targetProfile != "mp4-hevc" || selected.safety != SafetyLossy {
+		t.Fatalf("explicit HEVC recompression policy = %#v, found=%v", selected, found)
+	}
+
+	currentAV1 := inspection.FileFormat{Format: "mp4", MediaType: "video/mp4"}
+	if selected, found := policyForVideoOptions(
+		videoOptions{codec: VideoCodecAV1, container: VideoContainerMP4, manual: true},
+		currentAV1,
+		[]string{"av1"},
+		[]string{"aac"},
+	); found {
+		t.Fatalf("already matching AV1 MP4 policy = %#v", selected)
+	}
+}
+
 func TestCompactProfileCompressesCommonStillImagesToWebP(t *testing.T) {
 	detected := inspection.FileFormat{Format: "png", MediaType: "image/png"}
 	if selected, found := policyFor(ProfileCompatible, detected, nil, nil); found {
@@ -135,33 +211,35 @@ func TestCompactProfileCompressesCommonStillImagesToWebP(t *testing.T) {
 	}
 }
 
-func TestCompactCompressionLevelsMapQualityAndRejectInvalidValues(t *testing.T) {
-	defaultSettings, err := normalizeCompactCompression(ProfileCompact, 0)
+func TestCompressionLevelsMapCodecsAndRejectInvalidValues(t *testing.T) {
+	defaultSettings, err := normalizeCompression(0)
 	if err != nil || defaultSettings.Level != 5 {
-		t.Fatalf("default compact settings = %#v, %v", defaultSettings, err)
+		t.Fatalf("default compression settings = %#v, %v", defaultSettings, err)
 	}
-	light, err := normalizeCompactCompression(ProfileCompact, 1)
+	light, err := normalizeCompression(1)
 	if err != nil {
 		t.Fatal(err)
 	}
-	strong, err := normalizeCompactCompression(ProfileCompact, 9)
+	strong, err := normalizeCompression(9)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if light.VideoCRF >= strong.VideoCRF || light.ImageQuality <= strong.ImageQuality || light.VideoPreset <= strong.VideoPreset {
+	if light.H264CRF >= strong.H264CRF || light.HEVCCRF >= strong.HEVCCRF || light.AV1CRF >= strong.AV1CRF ||
+		light.ImageQuality <= strong.ImageQuality || light.AV1Preset <= strong.AV1Preset {
 		t.Fatalf("compression mapping does not get stronger: light=%#v strong=%#v", light, strong)
 	}
 	parameters := newFFmpegConverterWithCompression(missingCommandRunner{}, ffmpegWebMAV1, strong).Parameters()
 	if parameters["compression_level"] != "9" || parameters["crf"] != "48" || parameters["preset"] != "4" {
 		t.Fatalf("AV1 parameters = %#v", parameters)
 	}
+	hevcParameters := newFFmpegConverterWithCompression(missingCommandRunner{}, ffmpegMP4HEVC, strong).Parameters()
+	if hevcParameters["compression_level"] != "9" || hevcParameters["crf"] != "41" || hevcParameters["preset"] != "slower" {
+		t.Fatalf("HEVC parameters = %#v", hevcParameters)
+	}
 	for _, level := range []int{-1, 10} {
-		if _, err := normalizeCompactCompression(ProfileCompact, level); err == nil {
+		if _, err := normalizeCompression(level); err == nil {
 			t.Errorf("compression level %d was accepted", level)
 		}
-	}
-	if _, err := normalizeCompactCompression(ProfileCompatible, 5); err == nil || !strings.Contains(err.Error(), "only valid") {
-		t.Fatalf("non-compact compression level error = %v", err)
 	}
 }
 
@@ -425,8 +503,8 @@ func TestExecuteWAVToValidatedFLACWithFFmpeg(t *testing.T) {
 
 func TestWebPCompressionLevelControlsLossyImageOutput(t *testing.T) {
 	runner := osCommandRunner{}
-	light := newWebPConverter(runner, compactCompressionForLevel(1))
-	strong := newWebPConverter(runner, compactCompressionForLevel(9))
+	light := newWebPConverter(runner, compressionForLevel(1))
+	strong := newWebPConverter(runner, compressionForLevel(9))
 	if availability := light.Availability(context.Background()); !availability.Available {
 		t.Skipf("WebP image backend unavailable: %v", availability.Missing)
 	}
@@ -627,6 +705,101 @@ func TestCompatibleProfileCompressesLegacyVideoToH264MP4(t *testing.T) {
 	}
 }
 
+func TestManualVideoTargetsCreateCompressedMP4WithRequestedLevel(t *testing.T) {
+	runner := osCommandRunner{}
+	settings := compressionForLevel(7)
+	for _, test := range []struct {
+		name       string
+		codec      string
+		preset     ffmpegPreset
+		wantCodec  string
+		wantTag    string
+		wantCRF    string
+		wantPreset string
+	}{
+		{name: "HEVC", codec: VideoCodecHEVC, preset: ffmpegMP4HEVC, wantCodec: "hevc", wantTag: "hvc1", wantCRF: "33", wantPreset: "slow"},
+		{name: "AV1", codec: VideoCodecAV1, preset: ffmpegMP4AV1, wantCodec: "av1", wantTag: "av01", wantCRF: "38", wantPreset: "5"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			selected := newFFmpegConverterWithCompression(runner, test.preset, settings)
+			if availability := selected.Availability(context.Background()); !availability.Available {
+				t.Skipf("FFmpeg %s MP4 backend unavailable: %v", test.name, availability.Missing)
+			}
+			workspace := t.TempDir()
+			source := filepath.Join(workspace, "legacy.avi")
+			if _, err := runner.Run(
+				context.Background(),
+				"ffmpeg",
+				"-hide_banner", "-loglevel", "error", "-nostdin", "-y",
+				"-f", "lavfi", "-i", "testsrc=size=160x90:rate=20:duration=2",
+				"-c:v", "rawvideo", "-pix_fmt", "yuv420p", source,
+			); err != nil {
+				t.Skipf("could not create raw AVI fixture: %v", err)
+			}
+			report := filepath.Join(workspace, "report.json")
+			service := New()
+			plan, err := service.Plan(context.Background(), app.ModernizeRequest{
+				Paths:            []string{source},
+				VideoCodec:       test.codec,
+				VideoContainer:   VideoContainerMP4,
+				CompressionLevel: 7,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(plan.Recommendations) != 1 || plan.Recommendations[0].TargetProfile != "mp4-"+test.codec ||
+				!strings.Contains(plan.Recommendations[0].Rationale, "level 7") {
+				t.Fatalf("manual %s plan = %#v", test.name, plan)
+			}
+			result, err := service.Execute(context.Background(), app.ModernizeRequest{
+				Paths:            []string{source},
+				Mode:             ModeSuffix,
+				ReportPath:       report,
+				VideoCodec:       test.codec,
+				VideoContainer:   VideoContainerMP4,
+				CompressionLevel: 7,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if result.Converted != 1 || result.OutputBytes >= result.InputBytes {
+				t.Fatalf("manual %s result = %#v", test.name, result)
+			}
+			output := filepath.Join(workspace, "legacy_archive.mp4")
+			if err := selected.Validate(context.Background(), source, output); err != nil {
+				t.Fatalf("%s MP4 validation = %v", test.name, err)
+			}
+			manifestBytes, err := os.ReadFile(report)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var manifest provenanceManifest
+			if err := json.Unmarshal(manifestBytes, &manifest); err != nil {
+				t.Fatal(err)
+			}
+			if len(manifest.Entries) != 1 {
+				t.Fatalf("%s manifest = %#v", test.name, manifest)
+			}
+			parameters := manifest.Entries[0].Converter.Parameters
+			if parameters["compression_level"] != "7" || parameters["crf"] != test.wantCRF ||
+				parameters["preset"] != test.wantPreset || parameters["container"] != "mp4" {
+				t.Fatalf("%s provenance parameters = %#v", test.name, parameters)
+			}
+			if codecs, _, ok := probeMediaCodecs(context.Background(), runner, output); !ok || !containsString(codecs, test.wantCodec) {
+				t.Fatalf("%s output codecs = %v, probed=%v", test.name, codecs, ok)
+			}
+			tagOutput, err := runner.Run(
+				context.Background(),
+				"ffprobe", "-v", "error", "-select_streams", "v:0",
+				"-show_entries", "stream=codec_tag_string", "-of", "default=noprint_wrappers=1:nokey=1", output,
+			)
+			if err != nil || strings.TrimSpace(string(tagOutput)) != test.wantTag {
+				t.Fatalf("%s video tag = %q, %v", test.name, strings.TrimSpace(string(tagOutput)), err)
+			}
+		})
+	}
+}
+
 func TestCompatibleMOVCopiesModernStreamsIntoPlayableMP4(t *testing.T) {
 	runner := osCommandRunner{}
 	selected := newFFmpegConverter(runner, ffmpegMP4CopyH264)
@@ -768,7 +941,7 @@ func (mediaValidationRunner) LookPath(name string) (string, error) {
 
 func (mediaValidationRunner) Run(_ context.Context, name string, _ ...string) ([]byte, error) {
 	if name == "ffprobe" {
-		return []byte(`{"streams":[{"codec_name":"hevc","codec_type":"video"}]}`), nil
+		return []byte(`{"streams":[{"codec_name":"hevc","codec_type":"video","codec_tag_string":"hvc1"}]}`), nil
 	}
 	return nil, nil
 }

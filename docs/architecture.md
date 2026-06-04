@@ -368,10 +368,18 @@ Dateisystem-Pass.
 profilabhängigen Policy-Registry. Video-Dateien erhalten, sofern verfügbar,
 zusätzlich eine `ffprobe`-Analyse ihrer Streams. Regeln entscheiden nicht nur
 über eine Endung, sondern über benannte Presets wie `mp4-copy-h264`,
-`mp4-copy-hevc`, `mkv-ffv1`, `mp4-h264`, `mp4-hevc`, `webm-av1`,
+`mp4-copy-hevc`, `mp4-copy-av1`, `mkv-ffv1`, `mp4-h264`, `mp4-hevc`,
+`mp4-av1`, `webm-av1`,
 `webp-lossy` oder `pdfa-2b`. Die CLI kann sie mit wiederholbaren
 `source=target`-Werten überschreiben; der Parser liegt bewusst im Use Case und
 kann später unverändert von der Konfiguration gespeist werden.
+
+Die Videozielauflösung liegt getrennt von Profil und FFmpeg-Adapter. Profile
+liefern nur Defaults; `--video-codec`, `--video-container` und
+`--compression-level` erzeugen daraus eine validierte Kombination. So bleiben
+die stabilen Profilaufrufe kurz, während H.264/MP4, HEVC/MP4, AV1/WebM,
+AV1/MP4 und FFV1/MKV explizit adressierbar sind. Ein gesetzter Level verhindert
+Stream-Copy, damit die angeforderte Neukompression tatsächlich stattfindet.
 
 Die Converter-Registry enthält drei Adapterklassen: interne Go-Adapter für
 BMP/PNG und WebP, isolierte FFmpeg-Prozesse für Bilddekodierung, Audio und Video

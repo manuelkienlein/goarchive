@@ -51,13 +51,62 @@ nur bewusst mit `--profile archive` ausgewählt. Für normale Massenbestände is
 goarchive modernize scan ./videos --profile compact
 ```
 
-### Kompressionsstärke für `compact`
+### Video-Codec und Container manuell wählen
 
-Mit `--compression-level 1..9` wird die verlustbehaftete Kompression von
-Videos und statischen Bildern gemeinsam gesteuert. Standard ist `5`; ein
-höherer Wert erzeugt in der Regel kleinere Dateien, verwirft aber mehr
-Bildinformation und benötigt durch das gründlichere Preset mehr Rechenzeit.
-Audio bleibt bei AAC beziehungsweise Opus mit dem profilfesten Bitratenziel.
+Ohne Video-Flags gelten weiterhin exakt die Profildefaults aus der Tabelle.
+`--video-codec` und `--video-container` überschreiben nur das Videoziel; Bild-,
+Audio- und Dokumentregeln des Profils bleiben erhalten.
+
+| Codec | Container | Audio | Einordnung |
+| --- | --- | --- | --- |
+| `h264` | `mp4` | AAC | breiteste Wiedergabekompatibilität; Default von `compatible` |
+| `hevc` | `mp4` | AAC | bessere Kompression und mit `hvc1` für Finder/QuickTime; Default von `balanced` |
+| `av1` | `webm` | Opus | offene Hochkompressionskombination; Default von `compact` |
+| `av1` | `mp4` | AAC | AV1-Kompression im MP4-Container, aber geringere Geräteunterstützung |
+| `ffv1` | `mkv` | FLAC | dekodierverlustfreies Archivmaster; Default von `archive` |
+
+Für auf aktuellen Macs möglichst direkt abspielbare, kleinere Dateien ist
+HEVC in MP4 die empfohlene manuelle Kombination. Apple dokumentiert die native
+[HEVC-Unterstützung ab macOS High Sierra](https://support.apple.com/en-us/116944).
+AV1 in MP4 ist technisch unterstützt, kann aber besonders auf älteren Macs,
+Fernsehern und Drittprogrammen nicht abspielbar sein.
+
+```bash
+goarchive modernize run ./videos \
+  --video-codec hevc \
+  --video-container mp4 \
+  --compression-level 7 \
+  --mode suffix
+
+goarchive modernize run ./videos \
+  --video-codec av1 \
+  --video-container mp4 \
+  --compression-level 7 \
+  --mode suffix
+```
+
+Kürzer sind dieselben Profildefaults beispielsweise als
+`--profile balanced --compression-level 7` für HEVC/MP4 oder als
+`--profile compact --video-container mp4 --compression-level 7` für AV1/MP4.
+
+Wird nur ein Codec angegeben, wählt GoArchive dessen Standardcontainer:
+H.264/HEVC → MP4, AV1 → WebM und FFV1 → MKV. Ein expliziter Container wird mit
+dem Profilcodec kombiniert, sofern die Kombination unterstützt wird. WebM ist
+nur mit AV1, MKV derzeit nur mit FFV1 freigegeben.
+
+Ohne expliziten Kompressionslevel werden bereits passende MP4-Streams nach
+Möglichkeit verlustfrei kopiert. Ein ausdrücklich gesetzter Level bedeutet
+hingegen, dass eine Neukodierung gewünscht ist; dadurch werden auch bereits
+moderne Videos als Kandidaten betrachtet.
+
+### Kompressionsstärke für Videos und `compact`-Bilder
+
+Mit `--compression-level 1..9` wird die verlustbehaftete Kompression von H.264-,
+HEVC- und AV1-Videos gesteuert. Beim Profil `compact` gilt derselbe Level auch
+für statische WebP-Bilder. Standard ist `5`; ein höherer Wert erzeugt in der
+Regel kleinere Dateien, verwirft aber mehr Bildinformation und verwendet ab
+Level 6 gründlichere, langsamere H.264-/HEVC-Presets. Audio bleibt bei AAC
+beziehungsweise Opus mit dem profilfesten Bitratenziel.
 
 ```bash
 goarchive modernize scan ./medien --profile compact --compression-level 7
@@ -67,17 +116,17 @@ goarchive modernize run ./medien \
   --mode suffix
 ```
 
-| Level | WebP-Qualität | AV1 CRF | SVT-AV1-Preset | Einordnung |
-| ---: | ---: | ---: | ---: | --- |
-| 1 | 95 | 18 | 8 | sehr hohe Qualität, geringste Platzersparnis |
-| 2 | 90 | 21 | 8 | hohe Qualität |
-| 3 | 85 | 24 | 7 | vorsichtig |
-| 4 | 80 | 27 | 7 | moderat |
-| 5 | 75 | 30 | 6 | Standard |
-| 6 | 68 | 34 | 6 | deutlich |
-| 7 | 60 | 38 | 5 | stark |
-| 8 | 50 | 43 | 5 | sehr stark |
-| 9 | 40 | 48 | 4 | maximale vorgesehene Platzersparnis |
+| Level | WebP-Qualität | H.264 CRF | HEVC CRF | AV1 CRF | SVT-AV1-Preset |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 95 | 16 | 18 | 18 | 8 |
+| 2 | 90 | 18 | 20 | 21 | 8 |
+| 3 | 85 | 20 | 22 | 24 | 7 |
+| 4 | 80 | 21 | 24 | 27 | 7 |
+| 5 | 75 | 22 | 27 | 30 | 6 |
+| 6 | 68 | 25 | 30 | 34 | 6 |
+| 7 | 60 | 28 | 33 | 38 | 5 |
+| 8 | 50 | 32 | 37 | 43 | 5 |
+| 9 | 40 | 36 | 41 | 48 | 4 |
 
 CRF ist qualitätsorientiert und garantiert keine exakte Dateigröße. Deshalb
 prüft GoArchive zusätzlich die reale Ausgabegröße und veröffentlicht ein
@@ -96,7 +145,7 @@ deshalb im `suffix`- oder `directory`-Modus aufbewahrt werden.
 | TGA 2.0, PCX, SGI, Sun Raster, XPM, PBM/PGM/PPM | PNG | ausführbar mit FFmpeg |
 | WAV, AIFF, AU | FLAC oder M4A/AAC je Profil | ausführbar mit FFmpeg |
 | WMA | FLAC oder M4A/AAC je Profil | ausführbar, aber vorhandener Verlust bleibt |
-| AVI, MOV, WMV/ASF, FLV, MPEG, 3GP, RealMedia und erkannte Legacy-Codecs | MP4-Stream-Copy, MP4/HEVC, MKV/FFV1 oder WebM/AV1 | ausführbar mit FFmpeg |
+| AVI, MOV, WMV/ASF, FLV, MPEG, 3GP, RealMedia und erkannte Legacy-Codecs | MP4/H.264, MP4/HEVC, MP4/AV1, WebM/AV1 oder MKV/FFV1 | ausführbar mit FFmpeg |
 | Nicht als PDF/A gekennzeichnetes PDF, PostScript | PDF/A-2b | ausführbar mit Ghostscript; veraPDF ist optional |
 | PSD | manuelle Ebenen-/Master-Strategie | nur Empfehlung |
 | DOC, XLS, PPT, PUB, RTF, Lotus 1-2-3 | OOXML oder ODF | nur Empfehlung |
@@ -132,6 +181,7 @@ benötigten Encoder:
 - `libx264` + AAC für `compatible`,
 - `libx265` + AAC für `balanced`,
 - `libsvtav1` + `libopus` für `compact`,
+- `libsvtav1` + AAC für AV1 in MP4,
 - PNG für zusätzliche Legacy-Bildformate.
 
 Für `compact`-Bilder dekodiert FFmpeg die Quelle und wendet dabei unter anderem
@@ -228,6 +278,7 @@ Unterstützte Zielnamen und Aliase sind:
 - `m4a` oder `aac` für `m4a-aac`,
 - `mp4`, `h264` oder `avc` für `mp4-h264` bei Video,
 - `h265` oder `hevc` für `mp4-hevc`,
+- `mp4-av1` für AV1 im MP4-Container,
 - `mkv` oder `ffv1` für `mkv-ffv1`,
 - `webm` oder `av1` für `webm-av1`,
 - `pdf`, `pdf-a` oder `pdfa` für `pdfa-2b`.

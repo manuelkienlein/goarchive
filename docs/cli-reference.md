@@ -379,7 +379,9 @@ read-only. `modernize plan` ist ein Alias.
 | Option | Standard | Bedeutung |
 | --- | --- | --- |
 | `--profile <name>` | `compatible` | `compatible`, `archive`, `balanced` oder `compact` |
-| `--compression-level <1..9>` | `5` | Nur für `compact`: Stärke der verlustbehafteten Bild-/Videokompression; höher bedeutet kleiner und verlustbehafteter |
+| `--compression-level <1..9>` | `5` | Stärke für H.264/HEVC/AV1 und bei `compact` für WebP; explizit gesetzt erzwingt der Level eine Video-Neukodierung |
+| `--video-codec <codec>` | Profildefault | Videoziel `h264`, `hevc`, `av1` oder `ffv1` |
+| `--video-container <format>` | Profildefault | Videocontainer `mp4`, `webm` oder `mkv` |
 | `--rule <source=target>` | – | Wiederholbare Regel, etwa `wav=m4a` oder `avi=webm` |
 | `--exclude-format <format>` | – | Erkanntes Format ausnehmen; wiederholbar |
 | `--pdfa-icc-profile <pfad>` | automatische Suche | sRGB-Profil für PDF/A |
@@ -401,7 +403,9 @@ Validierungsschritte.
 | `--report <pfad>` | modusabhängig | Expliziter Pfad für den Provenance-Bericht |
 | `--yes` | `false` | Quellersetzung im `replace`-Modus bestätigen |
 | `--profile <name>` | `compatible` | `compatible`, `archive`, `balanced` oder `compact` |
-| `--compression-level <1..9>` | `5` | Nur für `compact`: Stärke der verlustbehafteten Bild-/Videokompression; höher bedeutet kleiner und verlustbehafteter |
+| `--compression-level <1..9>` | `5` | Stärke für H.264/HEVC/AV1 und bei `compact` für WebP; explizit gesetzt erzwingt der Level eine Video-Neukodierung |
+| `--video-codec <codec>` | Profildefault | Videoziel `h264`, `hevc`, `av1` oder `ffv1` |
+| `--video-container <format>` | Profildefault | Videocontainer `mp4`, `webm` oder `mkv` |
 | `--rule <source=target>` | – | Wiederholbare Regelüberschreibung |
 | `--exclude-format <format>` | – | Erkanntes Format ausnehmen |
 | `--pdfa-icc-profile <pfad>` | automatische Suche | sRGB-Profil für PDF/A |
