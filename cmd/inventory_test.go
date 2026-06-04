@@ -238,6 +238,88 @@ func TestInventoryCommandSupportsPathNameAndIgnoreFilters(t *testing.T) {
 	}
 }
 
+func TestInventoryCommandCanSkipErrorsAndWriteErrorCSV(t *testing.T) {
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "readable.txt"), []byte("readable"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	broken := filepath.Join(root, "broken-link")
+	if err := os.Symlink(filepath.Join(root, "missing-target"), broken); err != nil {
+		t.Skipf("create symlink: %v", err)
+	}
+	errorOutput := filepath.Join(root, "inventory-errors.csv")
+
+	var stdout, stderr bytes.Buffer
+	command := NewRootCmd(&stdout, &stderr)
+	command.SetArgs([]string{
+		"inventory", root,
+		"--follow-symlinks",
+		"--on-error", "skip",
+		"--error-output", errorOutput,
+		"--output", "-",
+	})
+	if err := command.Execute(); err != nil {
+		t.Fatalf("Execute() error = %v; stderr = %q", err, stderr.String())
+	}
+	if !strings.Contains(stderr.String(), "skipped 1 path errors") || !strings.Contains(stderr.String(), errorOutput) {
+		t.Errorf("stderr = %q", stderr.String())
+	}
+
+	mainRecords, err := csv.NewReader(strings.NewReader(stdout.String())).ReadAll()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(mainRecords) != 2 || mainRecords[1][csvColumns(mainRecords[0])["name"]] != "readable.txt" {
+		t.Errorf("inventory CSV = %#v", mainRecords)
+	}
+	errorFile, err := os.Open(errorOutput)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer errorFile.Close()
+	errorRecords, err := csv.NewReader(errorFile).ReadAll()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(errorRecords) != 2 {
+		t.Fatalf("error CSV = %#v", errorRecords)
+	}
+	columns := csvColumns(errorRecords[0])
+	if errorRecords[1][columns["path"]] != broken || errorRecords[1][columns["operation"]] != "follow-symlink" || errorRecords[1][columns["error"]] == "" {
+		t.Errorf("error CSV record = %#v", errorRecords[1])
+	}
+}
+
+func TestInventoryCommandRejectsInvalidErrorOptions(t *testing.T) {
+	for name, arguments := range map[string][]string{
+		"mode":          {"inventory", t.TempDir(), "--on-error", "continue", "--output", "-"},
+		"report mode":   {"inventory", t.TempDir(), "--error-output", filepath.Join(t.TempDir(), "errors.csv"), "--output", "-"},
+		"report stdout": {"inventory", t.TempDir(), "--on-error", "skip", "--error-output", "-", "--output", "-"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			command := NewRootCmd(&bytes.Buffer{}, &bytes.Buffer{})
+			command.SetArgs(arguments)
+			if err := command.Execute(); err == nil {
+				t.Fatal("Execute() error = nil, want invalid-option error")
+			}
+		})
+	}
+}
+
+func TestWriteInventoryErrorCSVWritesHeaderWithoutErrors(t *testing.T) {
+	var output bytes.Buffer
+	if err := writeInventoryErrorCSV(&output, nil); err != nil {
+		t.Fatal(err)
+	}
+	records, err := csv.NewReader(&output).ReadAll()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(records) != 1 || strings.Join(records[0], ",") != "path,operation,error" {
+		t.Errorf("error CSV = %#v", records)
+	}
+}
+
 func TestInventoryFilePickerUsesSeparateNavigationAndSelectionKeys(t *testing.T) {
 	keyMap := inventoryFilePickerKeyMap()
 	openKeys := strings.Join(keyMap.FilePicker.Open.Keys(), ",")

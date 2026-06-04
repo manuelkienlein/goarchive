@@ -2,6 +2,7 @@ package inspection
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -12,6 +13,7 @@ import (
 
 type fileVisitor func(string, os.FileInfo) error
 type entrySkipper func(string, os.FileInfo) (bool, error)
+type scanErrorHandler func(string, string, error) error
 
 // WalkResult describes physical directories traversed by WalkFiles. It allows
 // callers that write elsewhere to reject targets reached through a directory
@@ -47,7 +49,7 @@ func walkFiles(
 	reporter progress.Reporter,
 	visit func(string, os.FileInfo) error,
 ) (WalkResult, error) {
-	s, err := runScan(ctx, paths, followSymlinks, reporter, nil, visit)
+	s, err := runScan(ctx, paths, followSymlinks, reporter, nil, nil, visit)
 	if err != nil {
 		return WalkResult{}, err
 	}
@@ -74,6 +76,7 @@ type scanner struct {
 	skipEntry      entrySkipper
 	visitFile      fileVisitor
 	tracker        *progress.Tracker
+	onError        scanErrorHandler
 }
 
 func scan(
@@ -94,7 +97,23 @@ func scanWithSkipper(
 	skipEntry entrySkipper,
 	visitFile fileVisitor,
 ) (scanCounts, error) {
-	s, err := runScan(ctx, paths, followSymlinks, reporter, skipEntry, visitFile)
+	s, err := runScan(ctx, paths, followSymlinks, reporter, skipEntry, nil, visitFile)
+	if err != nil {
+		return scanCounts{}, err
+	}
+	return s.counts, nil
+}
+
+func scanWithSkipperAndErrorHandler(
+	ctx context.Context,
+	paths []string,
+	followSymlinks bool,
+	reporter progress.Reporter,
+	skipEntry entrySkipper,
+	onError scanErrorHandler,
+	visitFile fileVisitor,
+) (scanCounts, error) {
+	s, err := runScan(ctx, paths, followSymlinks, reporter, skipEntry, onError, visitFile)
 	if err != nil {
 		return scanCounts{}, err
 	}
@@ -107,6 +126,7 @@ func runScan(
 	followSymlinks bool,
 	reporter progress.Reporter,
 	skipEntry entrySkipper,
+	onError scanErrorHandler,
 	visitFile fileVisitor,
 ) (*scanner, error) {
 	if len(paths) == 0 {
@@ -119,13 +139,17 @@ func runScan(
 		seenPaths:      make(map[string]struct{}),
 		seenDirs:       make(map[string]struct{}),
 		skipEntry:      skipEntry,
+		onError:        onError,
 		visitFile:      visitFile,
 		tracker:        progress.NewTracker(reporter, progress.PhaseScan, "source tree", 0),
 	}
 	for _, input := range paths {
 		absolute, err := filepath.Abs(input)
 		if err != nil {
-			return nil, fmt.Errorf("resolve path %q: %w", input, err)
+			if err := s.handleError(input, "resolve-path", "resolve path", err); err != nil {
+				return nil, err
+			}
+			continue
 		}
 		if err := s.visit(filepath.Clean(absolute)); err != nil {
 			return nil, err
@@ -147,12 +171,12 @@ func (s *scanner) visit(filePath string) error {
 
 	info, err := os.Lstat(filePath)
 	if err != nil {
-		return fmt.Errorf("inspect %q: %w", filePath, err)
+		return s.handleError(filePath, "inspect", "inspect", err)
 	}
 	if s.skipEntry != nil {
 		skip, err := s.skipEntry(filePath, info)
 		if err != nil {
-			return fmt.Errorf("filter %q: %w", filePath, err)
+			return s.handleError(filePath, "filter", "filter", err)
 		}
 		if skip {
 			return nil
@@ -173,7 +197,7 @@ func (s *scanner) visitSymlink(filePath string) error {
 
 	info, err := os.Stat(filePath)
 	if err != nil {
-		return fmt.Errorf("follow symlink %q: %w", filePath, err)
+		return s.handleError(filePath, "follow-symlink", "follow symlink", err)
 	}
 	return s.visitInfo(filePath, info)
 }
@@ -184,7 +208,7 @@ func (s *scanner) visitInfo(filePath string, info os.FileInfo) error {
 		return s.visitDirectory(filePath)
 	case info.Mode().IsRegular():
 		if err := s.visitFile(filePath, info); err != nil {
-			return fmt.Errorf("inspect file %q: %w", filePath, err)
+			return s.handleError(filePath, "inspect-file", "inspect file", err)
 		}
 		return nil
 	default:
@@ -196,11 +220,11 @@ func (s *scanner) visitInfo(filePath string, info os.FileInfo) error {
 func (s *scanner) visitDirectory(directory string) error {
 	canonical, err := filepath.EvalSymlinks(directory)
 	if err != nil {
-		return fmt.Errorf("resolve directory %q: %w", directory, err)
+		return s.handleError(directory, "resolve-directory", "resolve directory", err)
 	}
 	canonical, err = filepath.Abs(canonical)
 	if err != nil {
-		return fmt.Errorf("resolve directory %q: %w", directory, err)
+		return s.handleError(directory, "resolve-directory", "resolve directory", err)
 	}
 	canonical = filepath.Clean(canonical)
 	if _, exists := s.seenDirs[canonical]; exists {
@@ -211,7 +235,7 @@ func (s *scanner) visitDirectory(directory string) error {
 
 	entries, err := os.ReadDir(directory)
 	if err != nil {
-		return fmt.Errorf("read directory %q: %w", directory, err)
+		return s.handleError(directory, "read-directory", "read directory", err)
 	}
 	for _, entry := range entries {
 		if err := s.visit(filepath.Join(directory, entry.Name())); err != nil {
@@ -219,4 +243,12 @@ func (s *scanner) visitDirectory(directory string) error {
 		}
 	}
 	return nil
+}
+
+func (s *scanner) handleError(filePath, operation, description string, err error) error {
+	wrapped := fmt.Errorf("%s %q: %w", description, filePath, err)
+	if s.onError == nil || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		return wrapped
+	}
+	return s.onError(filepath.Clean(filePath), operation, err)
 }

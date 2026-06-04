@@ -166,6 +166,7 @@ type InventoryRequest struct {
 	ExcludeDirectories  []string
 	RespectGitIgnore    bool
 	IgnoreFiles         []string
+	ContinueOnError     bool
 	Filter              InventoryFilter
 	Progress            progress.Reporter
 }
@@ -197,9 +198,16 @@ type InventoryEntry struct {
 
 type InventoryResult struct {
 	Entries       []InventoryEntry
+	Errors        []InventoryError
 	ScannedFiles  int64
 	ScannedBytes  int64
 	ExportedBytes int64
+}
+
+type InventoryError struct {
+	Path      string
+	Operation string
+	Message   string
 }
 
 type InventoryService interface {

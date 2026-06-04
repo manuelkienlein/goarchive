@@ -32,6 +32,10 @@ func runInventoryWizard(command *cobra.Command, ui *uiOptions, options *inventor
 	excludePathFilter := strings.Join(options.excludePaths, ", ")
 	excludeNameFilter := strings.Join(options.excludeNames, ", ")
 	ignoreFileFilter := strings.Join(options.ignoreFiles, ", ")
+	errorMode := options.onError
+	if errorMode == "" {
+		errorMode = "fail"
+	}
 	traversalOptions := inventoryTraversalSelections(options)
 	duplicateMode := "all"
 	if options.duplicatesOnly {
@@ -122,18 +126,31 @@ func runInventoryWizard(command *cobra.Command, ui *uiOptions, options *inventor
 				Value(&traversalOptions).
 				Filterable(false).
 				Height(4),
+			huh.NewSelect[string]().
+				Title("Unreadable paths").
+				Description("Fail stops immediately; skip continues and records each error.").
+				Options(
+					huh.NewOption("Stop on first error", "fail"),
+					huh.NewOption("Skip and continue", "skip"),
+				).
+				Value(&errorMode),
 		).Title("Filters"),
 		huh.NewGroup(
 			huh.NewInput().
 				Title("CSV output").
 				Value(&options.output).
 				Validate(validateInventoryOutput),
+			huh.NewInput().
+				Title("Skipped-error CSV (optional)").
+				Description("Used with 'Skip and continue'; contains path, operation, and error.").
+				Value(&options.errorOutput).
+				Validate(validateInventoryOptionalOutput),
 			huh.NewNote().
 				Title("Review").
 				DescriptionFunc(func() string {
 					paths := append([]string{primarySource}, splitSourcePaths(additionalSources)...)
 					return fmt.Sprintf(
-						"Sources:\n  %s\nInclude types: %s\nExclude types: %s\nExclude directories: %s\nInclude paths: %s\nExclude paths: %s\nExclude names: %s\nIgnore rules: %s\nSize: %s\nDuplicates: %s\nTraversal: %s\nOutput: %s%s",
+						"Sources:\n  %s\nInclude types: %s\nExclude types: %s\nExclude directories: %s\nInclude paths: %s\nExclude paths: %s\nExclude names: %s\nIgnore rules: %s\nSize: %s\nDuplicates: %s\nTraversal: %s\nErrors: %s\nOutput: %s%s",
 						strings.Join(paths, "\n  "),
 						fallback(strings.TrimSpace(includeTypeFilter), "all"),
 						fallback(strings.TrimSpace(excludeTypeFilter), "none"),
@@ -145,6 +162,7 @@ func runInventoryWizard(command *cobra.Command, ui *uiOptions, options *inventor
 						inventorySizeSummary(options.minimumSize, options.maximumSize),
 						duplicateMode,
 						inventoryTraversalSummary(traversalOptions),
+						inventoryWizardErrorSummary(errorMode, options.errorOutput),
 						options.output,
 						inventoryOverwriteNote(options.output),
 					)
@@ -173,12 +191,24 @@ func runInventoryWizard(command *cobra.Command, ui *uiOptions, options *inventor
 	options.ignoreFiles = splitInventoryTypes(ignoreFileFilter)
 	options.duplicatesOnly = duplicateMode == "duplicates"
 	options.uniqueOnly = duplicateMode == "unique"
+	options.onError = errorMode
+	options.errorOutput = strings.TrimSpace(options.errorOutput)
 	applyInventoryTraversalSelections(options, traversalOptions)
 	options.output = strings.TrimSpace(options.output)
 	if _, err := os.Lstat(options.output); err == nil {
 		options.force = true
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return nil, fmt.Errorf("inspect output path %q: %w", options.output, err)
+	}
+	if options.errorOutput != "" {
+		if options.onError != "skip" {
+			return nil, errors.New("an error CSV requires 'Skip and continue'")
+		}
+		if _, err := os.Lstat(options.errorOutput); err == nil {
+			options.force = true
+		} else if !errors.Is(err, os.ErrNotExist) {
+			return nil, fmt.Errorf("inspect error output path %q: %w", options.errorOutput, err)
+		}
 	}
 	return append([]string{strings.TrimSpace(primarySource)}, splitSourcePaths(additionalSources)...), nil
 }
@@ -252,6 +282,16 @@ func validateInventoryOutput(value string) error {
 	return validateInventoryDestination(value, true)
 }
 
+func validateInventoryOptionalOutput(value string) error {
+	if strings.TrimSpace(value) == "" {
+		return nil
+	}
+	if strings.TrimSpace(value) == "-" {
+		return errors.New("the error report must be written to a file")
+	}
+	return validateInventoryDestination(strings.TrimSpace(value), true)
+}
+
 func splitInventoryTypes(value string) []string {
 	var result []string
 	for _, candidate := range strings.Split(value, ",") {
@@ -296,4 +336,14 @@ func inventoryIgnoreSummary(respectGitIgnore bool, ignoreFiles string) string {
 		return "none"
 	}
 	return strings.Join(values, ", ")
+}
+
+func inventoryWizardErrorSummary(mode, output string) string {
+	if mode != "skip" {
+		return "stop on first error"
+	}
+	if output = strings.TrimSpace(output); output != "" {
+		return "skip; report " + output
+	}
+	return "skip; no report file"
 }
