@@ -175,7 +175,9 @@ func addModernizeAnalysisFlags(command *cobra.Command, request *app.ModernizeReq
 	command.Flags().StringSliceVar(&request.ExcludeFormats, "exclude-format", nil, "exclude a detected format (repeatable, e.g. pdf)")
 	command.Flags().StringVar(&request.PDFICCProfile, "pdfa-icc-profile", "", "sRGB ICC profile used for PDF/A output")
 	command.Flags().BoolVar(&request.StrictPDFA, "strict-pdfa", false, "require formal PDF/A-2b validation with veraPDF")
-	command.Flags().IntVar(&request.CompressionLevel, "compression-level", 0, "compact compression level 1-9 (default 5; higher is smaller and more lossy)")
+	command.Flags().IntVar(&request.CompressionLevel, "compression-level", 0, "lossy image/video compression level 1-9 (default 5; higher is smaller and more lossy)")
+	command.Flags().StringVar(&request.VideoCodec, "video-codec", "", "override video codec: h264, hevc, av1, or ffv1")
+	command.Flags().StringVar(&request.VideoContainer, "video-container", "", "override video container: mp4, webm, or mkv")
 	command.Flags().BoolVar(&request.FollowSymlinks, "follow-symlinks", false, "follow symbolic links")
 }
 

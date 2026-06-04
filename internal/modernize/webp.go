@@ -16,10 +16,10 @@ import (
 
 type webpConverter struct {
 	runner      commandRunner
-	compression compactCompression
+	compression compressionSettings
 }
 
-func newWebPConverter(runner commandRunner, compression compactCompression) converter {
+func newWebPConverter(runner commandRunner, compression compressionSettings) converter {
 	return webpConverter{runner: runner, compression: compression}
 }
 

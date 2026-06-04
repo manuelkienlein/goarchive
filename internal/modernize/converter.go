@@ -66,7 +66,7 @@ func (osCommandRunner) Run(ctx context.Context, name string, arguments ...string
 	return stdout.Bytes(), nil
 }
 
-func defaultConverters(runner commandRunner, pdfICCProfile string, strictPDFA bool, compression compactCompression) converterRegistry {
+func defaultConverters(runner commandRunner, pdfICCProfile string, strictPDFA bool, compression compressionSettings) converterRegistry {
 	registry := converterRegistry{}
 	register := func(mediaTypes []string, profile string, selected converter) {
 		for _, mediaType := range mediaTypes {
@@ -96,8 +96,10 @@ func defaultConverters(runner commandRunner, pdfICCProfile string, strictPDFA bo
 	register(videoTypes, "mkv-ffv1", newFFmpegConverter(runner, ffmpegMKVFFV1))
 	register(videoTypes, "mp4-copy-h264", newFFmpegConverter(runner, ffmpegMP4CopyH264))
 	register(videoTypes, "mp4-copy-hevc", newFFmpegConverter(runner, ffmpegMP4CopyHEVC))
-	register(videoTypes, "mp4-h264", newFFmpegConverter(runner, ffmpegMP4H264))
-	register(videoTypes, "mp4-hevc", newFFmpegConverter(runner, ffmpegMP4HEVC))
+	register(videoTypes, "mp4-copy-av1", newFFmpegConverter(runner, ffmpegMP4CopyAV1))
+	register(videoTypes, "mp4-h264", newFFmpegConverterWithCompression(runner, ffmpegMP4H264, compression))
+	register(videoTypes, "mp4-hevc", newFFmpegConverterWithCompression(runner, ffmpegMP4HEVC, compression))
+	register(videoTypes, "mp4-av1", newFFmpegConverterWithCompression(runner, ffmpegMP4AV1, compression))
 	register(videoTypes, "webm-av1", newFFmpegConverterWithCompression(runner, ffmpegWebMAV1, compression))
 	register([]string{"application/pdf", "application/postscript"}, "pdfa-2b", newPDFAConverter(runner, pdfICCProfile, strictPDFA))
 	return registry

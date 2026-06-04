@@ -51,6 +51,7 @@ go run . inventory compare ./old.csv ./new.csv --output ./inventory-changes.csv
 go run . modernize scan ./photos ./documents
 go run . modernize run ./photos --target ./modernized
 go run . modernize run ./media --mode suffix --profile compact --compression-level 7
+go run . modernize run ./videos --mode suffix --video-codec hevc --video-container mp4 --compression-level 7
 go run . modernize run ./documents --mode replace --yes
 ```
 
@@ -167,8 +168,10 @@ nach MP4 umverpackt, übrige Legacy-Videos größenorientiert nach H.264/AAC
 transkodiert. HEVC/AAC steht über `--profile balanced` bereit. Das bewusst große
 MKV/FFV1-Ziel gibt es weiterhin über `--profile archive`. PDF/A läuft direkt im CLI-Workflow mit integrierter
 Baseline-Prüfung; `--strict-pdfa` verlangt optional die formale veraPDF-Prüfung.
-`compact` kann AV1-Videos und statische WebP-Bilder mit
-`--compression-level 1..9` abstufen; Standard ist `5`.
+H.264-, HEVC- und AV1-Videos sowie die WebP-Bilder von `compact` lassen sich mit
+`--compression-level 1..9` abstufen; Standard ist `5`. Profildefaults können
+gezielt mit `--video-codec` und `--video-container` überschrieben werden, etwa
+als Finder-freundliches `hevc` in `mp4` oder als `av1` in `mp4`.
 
 Details zum Einstieg und zur Bedienung stehen in der
 [Dokumentation](docs/README.md). Das Repository-Layout, Manifest-Schema,

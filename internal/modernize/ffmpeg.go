@@ -20,27 +20,29 @@ const (
 	ffmpegMKVFFV1     ffmpegPreset = "mkv-ffv1"
 	ffmpegMP4CopyH264 ffmpegPreset = "mp4-copy-h264"
 	ffmpegMP4CopyHEVC ffmpegPreset = "mp4-copy-hevc"
+	ffmpegMP4CopyAV1  ffmpegPreset = "mp4-copy-av1"
 	ffmpegMP4H264     ffmpegPreset = "mp4-h264"
 	ffmpegMP4HEVC     ffmpegPreset = "mp4-hevc"
+	ffmpegMP4AV1      ffmpegPreset = "mp4-av1"
 	ffmpegWebMAV1     ffmpegPreset = "webm-av1"
 )
 
 type ffmpegConverter struct {
 	runner      commandRunner
 	preset      ffmpegPreset
-	compression compactCompression
+	compression compressionSettings
 }
 
 func newFFmpegConverter(runner commandRunner, preset ffmpegPreset) converter {
-	return newFFmpegConverterWithCompression(runner, preset, compactCompressionForLevel(defaultCompactCompressionLevel))
+	return newFFmpegConverterWithCompression(runner, preset, compressionForLevel(defaultCompressionLevel))
 }
 
-func newFFmpegConverterWithCompression(runner commandRunner, preset ffmpegPreset, compression compactCompression) converter {
+func newFFmpegConverterWithCompression(runner commandRunner, preset ffmpegPreset, compression compressionSettings) converter {
 	return ffmpegConverter{runner: runner, preset: preset, compression: compression}
 }
 
 func (value ffmpegConverter) Name() string    { return "ffmpeg-" + string(value.preset) }
-func (value ffmpegConverter) Version() string { return "3" }
+func (value ffmpegConverter) Version() string { return "4" }
 
 func (value ffmpegConverter) TargetFormat() string {
 	switch value.preset {
@@ -52,7 +54,7 @@ func (value ffmpegConverter) TargetFormat() string {
 		return "m4a"
 	case ffmpegMKVFFV1:
 		return "mkv"
-	case ffmpegMP4CopyH264, ffmpegMP4CopyHEVC, ffmpegMP4H264, ffmpegMP4HEVC:
+	case ffmpegMP4CopyH264, ffmpegMP4CopyHEVC, ffmpegMP4CopyAV1, ffmpegMP4H264, ffmpegMP4HEVC, ffmpegMP4AV1:
 		return "mp4"
 	case ffmpegWebMAV1:
 		return "webm"
@@ -75,26 +77,57 @@ func (value ffmpegConverter) Parameters() map[string]string {
 		return map[string]string{"backend": "ffmpeg", "container": "mp4", "video_codec": "copy-h264", "audio_codec": "copy", "lossy": "false"}
 	case ffmpegMP4CopyHEVC:
 		return map[string]string{"backend": "ffmpeg", "container": "mp4", "video_codec": "copy-hevc", "audio_codec": "copy", "video_tag": "hvc1", "lossy": "false"}
+	case ffmpegMP4CopyAV1:
+		return map[string]string{"backend": "ffmpeg", "container": "mp4", "video_codec": "copy-av1", "audio_codec": "copy", "video_tag": "av01", "lossy": "false"}
 	case ffmpegMP4H264:
-		return map[string]string{"backend": "ffmpeg", "container": "mp4", "video_codec": "libx264", "pixel_format": "yuv420p", "profile": "high", "crf": "22", "preset": "medium", "audio_codec": "aac", "audio_bitrate": "160k", "size_policy": "smaller-than-source", "lossy": "true"}
-	case ffmpegMP4HEVC:
-		return map[string]string{"backend": "ffmpeg", "container": "mp4", "video_codec": "libx265", "pixel_format": "yuv420p", "crf": "27", "preset": "medium", "audio_codec": "aac", "audio_bitrate": "160k", "video_tag": "hvc1", "size_policy": "smaller-than-source", "lossy": "true"}
-	case ffmpegWebMAV1:
 		return map[string]string{
-			"backend": "ffmpeg", "container": "webm", "video_codec": "libsvtav1",
+			"backend": "ffmpeg", "container": "mp4", "video_codec": "libx264",
 			"compression_level": strconv.Itoa(value.compression.Level),
-			"crf":               strconv.Itoa(value.compression.VideoCRF),
-			"preset":            strconv.Itoa(value.compression.VideoPreset),
-			"audio_codec":       "libopus", "audio_bitrate": "128k",
+			"pixel_format":      "yuv420p", "profile": "high",
+			"crf": strconv.Itoa(value.compression.H264CRF), "preset": value.compression.H26xPreset,
+			"audio_codec": "aac", "audio_bitrate": "160k",
 			"size_policy": "smaller-than-source", "lossy": "true",
 		}
+	case ffmpegMP4HEVC:
+		return map[string]string{
+			"backend": "ffmpeg", "container": "mp4", "video_codec": "libx265",
+			"compression_level": strconv.Itoa(value.compression.Level),
+			"pixel_format":      "yuv420p",
+			"crf":               strconv.Itoa(value.compression.HEVCCRF), "preset": value.compression.H26xPreset,
+			"audio_codec": "aac", "audio_bitrate": "160k", "video_tag": "hvc1",
+			"size_policy": "smaller-than-source", "lossy": "true",
+		}
+	case ffmpegMP4AV1, ffmpegWebMAV1:
+		container := "webm"
+		audioCodec := "libopus"
+		audioBitrate := "128k"
+		videoTag := ""
+		if value.preset == ffmpegMP4AV1 {
+			container = "mp4"
+			audioCodec = "aac"
+			audioBitrate = "160k"
+			videoTag = "av01"
+		}
+		parameters := map[string]string{
+			"backend": "ffmpeg", "container": container, "video_codec": "libsvtav1",
+			"compression_level": strconv.Itoa(value.compression.Level),
+			"pixel_format":      "yuv420p",
+			"crf":               strconv.Itoa(value.compression.AV1CRF),
+			"preset":            strconv.Itoa(value.compression.AV1Preset),
+			"audio_codec":       audioCodec, "audio_bitrate": audioBitrate,
+			"size_policy": "smaller-than-source", "lossy": "true",
+		}
+		if videoTag != "" {
+			parameters["video_tag"] = videoTag
+		}
+		return parameters
 	default:
 		return map[string]string{}
 	}
 }
 
 func (value ffmpegConverter) ValidationSteps() []string {
-	return []string{"ffprobe-structure", "expected-codecs", "full-decode"}
+	return []string{"ffprobe-structure", "expected-codecs-and-tags", "full-decode"}
 }
 
 func (value ffmpegConverter) Availability(ctx context.Context) converterAvailability {
@@ -138,6 +171,8 @@ func (value ffmpegConverter) requiredEncoders() []string {
 		return []string{"libx264", "aac"}
 	case ffmpegMP4HEVC:
 		return []string{"libx265", "aac"}
+	case ffmpegMP4AV1:
+		return []string{"libsvtav1", "aac"}
 	case ffmpegWebMAV1:
 		return []string{"libsvtav1", "libopus"}
 	default:
@@ -163,17 +198,29 @@ func (value ffmpegConverter) Convert(ctx context.Context, source, destination st
 		arguments = append(arguments, "-map", "0:v:0", "-map", "0:a?", "-map_metadata", "0", "-map_chapters", "0", "-c", "copy", "-movflags", "+faststart")
 	case ffmpegMP4CopyHEVC:
 		arguments = append(arguments, "-map", "0:v:0", "-map", "0:a?", "-map_metadata", "0", "-map_chapters", "0", "-c", "copy", "-tag:v", "hvc1", "-movflags", "+faststart")
+	case ffmpegMP4CopyAV1:
+		arguments = append(arguments, "-map", "0:v:0", "-map", "0:a?", "-map_metadata", "0", "-map_chapters", "0", "-c", "copy", "-tag:v", "av01", "-movflags", "+faststart")
 	case ffmpegMP4H264:
-		arguments = append(arguments, "-map", "0:v:0", "-map", "0:a?", "-map_metadata", "0", "-map_chapters", "0", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-profile:v", "high", "-crf", "22", "-preset", "medium", "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart")
+		arguments = append(arguments, "-map", "0:v:0", "-map", "0:a?", "-map_metadata", "0", "-map_chapters", "0", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-profile:v", "high", "-crf", strconv.Itoa(value.compression.H264CRF), "-preset", value.compression.H26xPreset, "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart")
 	case ffmpegMP4HEVC:
-		arguments = append(arguments, "-map", "0:v:0", "-map", "0:a?", "-map_metadata", "0", "-map_chapters", "0", "-c:v", "libx265", "-pix_fmt", "yuv420p", "-crf", "27", "-preset", "medium", "-tag:v", "hvc1", "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart")
+		arguments = append(arguments, "-map", "0:v:0", "-map", "0:a?", "-map_metadata", "0", "-map_chapters", "0", "-c:v", "libx265", "-pix_fmt", "yuv420p", "-crf", strconv.Itoa(value.compression.HEVCCRF), "-preset", value.compression.H26xPreset, "-tag:v", "hvc1", "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart")
+	case ffmpegMP4AV1:
+		arguments = append(
+			arguments,
+			"-map", "0:v:0", "-map", "0:a?", "-map_metadata", "0", "-map_chapters", "0",
+			"-c:v", "libsvtav1", "-pix_fmt", "yuv420p",
+			"-crf", strconv.Itoa(value.compression.AV1CRF),
+			"-preset", strconv.Itoa(value.compression.AV1Preset),
+			"-tag:v", "av01",
+			"-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart",
+		)
 	case ffmpegWebMAV1:
 		arguments = append(
 			arguments,
 			"-map", "0:v:0", "-map", "0:a?", "-map_metadata", "0",
-			"-c:v", "libsvtav1",
-			"-crf", strconv.Itoa(value.compression.VideoCRF),
-			"-preset", strconv.Itoa(value.compression.VideoPreset),
+			"-c:v", "libsvtav1", "-pix_fmt", "yuv420p",
+			"-crf", strconv.Itoa(value.compression.AV1CRF),
+			"-preset", strconv.Itoa(value.compression.AV1Preset),
 			"-c:a", "libopus", "-b:a", "128k",
 		)
 	default:
@@ -188,13 +235,14 @@ func (value ffmpegConverter) Convert(ctx context.Context, source, destination st
 
 type ffprobeDocument struct {
 	Streams []struct {
-		CodecName string `json:"codec_name"`
-		CodecType string `json:"codec_type"`
+		CodecName      string `json:"codec_name"`
+		CodecType      string `json:"codec_type"`
+		CodecTagString string `json:"codec_tag_string"`
 	} `json:"streams"`
 }
 
 func (value ffmpegConverter) Validate(ctx context.Context, source, destination string) error {
-	output, err := value.runner.Run(ctx, "ffprobe", "-v", "error", "-show_entries", "stream=codec_type,codec_name", "-of", "json", destination)
+	output, err := value.runner.Run(ctx, "ffprobe", "-v", "error", "-show_entries", "stream=codec_type,codec_name,codec_tag_string", "-of", "json", destination)
 	if err != nil {
 		return fmt.Errorf("probe converted media: %w", err)
 	}
@@ -204,13 +252,18 @@ func (value ffmpegConverter) Validate(ctx context.Context, source, destination s
 	}
 	want := value.expectedCodecs()
 	got := make(map[string][]string)
+	tags := make(map[string][]string)
 	for _, stream := range document.Streams {
 		got[stream.CodecType] = append(got[stream.CodecType], stream.CodecName)
+		tags[stream.CodecType] = append(tags[stream.CodecType], stream.CodecTagString)
 	}
 	for kind, codec := range want {
 		if !containsString(got[kind], codec) {
 			return fmt.Errorf("media validation: expected %s codec %s, found %s", kind, codec, strings.Join(got[kind], ","))
 		}
+	}
+	if wantTag := value.expectedVideoTag(); wantTag != "" && !containsString(tags["video"], wantTag) {
+		return fmt.Errorf("media validation: expected video tag %s, found %s", wantTag, strings.Join(tags["video"], ","))
 	}
 	if _, err := value.runner.Run(ctx, "ffmpeg", "-hide_banner", "-loglevel", "error", "-xerror", "-nostdin", "-i", destination, "-map", "0", "-f", "null", "-"); err != nil {
 		return fmt.Errorf("full decode validation: %w", err)
@@ -231,8 +284,19 @@ func (value ffmpegConverter) Validate(ctx context.Context, source, destination s
 	return nil
 }
 
+func (value ffmpegConverter) expectedVideoTag() string {
+	switch value.preset {
+	case ffmpegMP4CopyHEVC, ffmpegMP4HEVC:
+		return "hvc1"
+	case ffmpegMP4CopyAV1, ffmpegMP4AV1:
+		return "av01"
+	default:
+		return ""
+	}
+}
+
 func (value ffmpegConverter) requiresSmallerOutput() bool {
-	return value.preset == ffmpegMP4H264 || value.preset == ffmpegMP4HEVC || value.preset == ffmpegWebMAV1
+	return value.preset == ffmpegMP4H264 || value.preset == ffmpegMP4HEVC || value.preset == ffmpegMP4AV1 || value.preset == ffmpegWebMAV1
 }
 
 func (value ffmpegConverter) expectedCodecs() map[string]string {
@@ -249,11 +313,13 @@ func (value ffmpegConverter) expectedCodecs() map[string]string {
 		return map[string]string{"video": "h264"}
 	case ffmpegMP4CopyHEVC:
 		return map[string]string{"video": "hevc"}
+	case ffmpegMP4CopyAV1:
+		return map[string]string{"video": "av1"}
 	case ffmpegMP4H264:
 		return map[string]string{"video": "h264"}
 	case ffmpegMP4HEVC:
 		return map[string]string{"video": "hevc"}
-	case ffmpegWebMAV1:
+	case ffmpegMP4AV1, ffmpegWebMAV1:
 		return map[string]string{"video": "av1"}
 	default:
 		return map[string]string{}

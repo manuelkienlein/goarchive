@@ -188,8 +188,10 @@ Prüfsummen, Konverterparameter und Validierungsergebnisse in
 `modernization.json` ab. `--profile archive` erzeugt bewusst große,
 dekodierverlustfreie FFV1/FLAC-Master. `--profile balanced` verwendet
 HEVC/AAC für bessere Kompression, `--profile compact` AV1/Opus.
-Bei `compact` steuert `--compression-level 1..9` zusätzlich die Stärke für
-AV1-Videos und die WebP-Konvertierung statischer Bilder; Standard ist `5`.
+`--compression-level 1..9` steuert H.264-, HEVC- und AV1-Videos sowie bei
+`compact` die WebP-Konvertierung statischer Bilder; Standard ist `5`. Codec und
+Container lassen sich unabhängig vom Profil wählen. Für aktuelle Macs ist
+beispielsweise `--video-codec hevc --video-container mp4` geeignet.
 Mit `--mode suffix` entstehen Kopien wie `video_archive.mp4`;
 `--mode replace --yes` ersetzt Quellen erst nach vollständigem Staging und
 Validierung. PDF/A

@@ -67,7 +67,16 @@ func (service *Service) scan(ctx context.Context, request app.ModernizeRequest) 
 	if err != nil {
 		return scanResult{}, err
 	}
-	compression, err := normalizeCompactCompression(profile, request.CompressionLevel)
+	compression, err := normalizeCompression(request.CompressionLevel)
+	if err != nil {
+		return scanResult{}, err
+	}
+	video, err := resolveVideoOptions(
+		profile,
+		request.VideoCodec,
+		request.VideoContainer,
+		request.CompressionLevel != 0,
+	)
 	if err != nil {
 		return scanResult{}, err
 	}
@@ -122,6 +131,9 @@ func (service *Service) scan(ctx context.Context, request app.ModernizeRequest) 
 		}
 		selected, found := policyFor(profile, detected, videoCodecs, audioCodecs)
 		sourceMediaType := normalizedMediaType(detected.MediaType)
+		if isVideo(sourceMediaType) && video.manual {
+			selected, found = policyForVideoOptions(video, detected, videoCodecs, audioCodecs)
+		}
 		var selectedConverter converter
 		var registered bool
 		if found {
@@ -151,7 +163,7 @@ func (service *Service) scan(ctx context.Context, request app.ModernizeRequest) 
 			selected.rationale = "A user rule overrides the built-in profile. Validate the result for this collection before applying it broadly. " + selected.rationale
 			found = true
 		}
-		selected = describeCompactCompression(profile, selected, compression)
+		selected = describeCompression(selected, compression)
 		if !found {
 			if detected.Format == "unknown" || sourceMediaType == "application/octet-stream" {
 				result.plan.Unknown++
