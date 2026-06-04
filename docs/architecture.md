@@ -255,6 +255,21 @@ dieselben Services in Tests oder später in einer anderen Oberfläche mit einem
 No-op- oder eigenen Reporter verwendet werden. Der Renderer schreibt auf
 Standardfehler, während fachliche Resultate auf Standardausgabe bleiben.
 
+Packaging, S3-Spooling und Upload bleiben eigenständige Service-Ereignisse.
+Der Terminal-Renderer korreliert sie über den kanonischen ZIP-Part-Namen und
+zeigt den Lebenszyklus eines Parts in genau einer Zeile. Packaging und lokales
+S3-Spooling laufen als Pipeline; die eigentliche S3-Übertragung beginnt erst,
+wenn Größe und SHA-256 des komprimierten Objekts feststehen. Bei Multipart wird
+das Berechnen der Part-Prüfsummen als eigene Vorbereitungsphase angezeigt.
+Der Packing-Status bleibt während Vorbereitung und Upload sichtbar. Andere
+Objekte wie das abschließende Manifest werden nicht mit einem Archiv-Part
+zusammengeführt. Beim Programmende leert die CLI zunächst die verwaltete
+Bubble-Tea-Ansicht und schreibt abgeschlossene Zeilen nach dem Wiederherstellen
+des Terminals als statische Ausgabe. Dadurch bleiben sowohl lokale als auch
+entfernte Archiv-Parts als erfolgreicher Abschluss sichtbar, ohne dass der
+Renderer die letzte Zeile beim Shutdown entfernt oder bei einem Fehler einen
+eingefrorenen Spinner zurücklässt.
+
 Ein Abbruch mit `Ctrl+C` beendet die Bubble-Tea-Ansicht und cancelt den an die
 Services gereichten Context. Kopier-, Scan-, Upload- und Restore-Schleifen
 prüfen diesen Context, sodass temporäre Dateien über die bestehenden Cleanup-

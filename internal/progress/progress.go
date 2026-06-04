@@ -12,21 +12,22 @@ import (
 type Phase string
 
 const (
-	PhaseConnect   Phase = "connect"
-	PhaseList      Phase = "list"
-	PhaseScan      Phase = "scan"
-	PhaseDetect    Phase = "detect"
-	PhaseHash      Phase = "hash"
-	PhaseInventory Phase = "inventory"
-	PhasePackage   Phase = "package"
-	PhaseConvert   Phase = "convert"
-	PhasePublish   Phase = "publish"
-	PhaseSpool     Phase = "spool"
-	PhaseUpload    Phase = "upload"
-	PhaseDownload  Phase = "download"
-	PhaseVerify    Phase = "verify"
-	PhaseRestore   Phase = "restore"
-	PhaseDelete    Phase = "delete"
+	PhaseConnect       Phase = "connect"
+	PhaseList          Phase = "list"
+	PhaseScan          Phase = "scan"
+	PhaseDetect        Phase = "detect"
+	PhaseHash          Phase = "hash"
+	PhaseInventory     Phase = "inventory"
+	PhasePackage       Phase = "package"
+	PhaseConvert       Phase = "convert"
+	PhasePublish       Phase = "publish"
+	PhaseSpool         Phase = "spool"
+	PhaseUploadPrepare Phase = "upload-prepare"
+	PhaseUpload        Phase = "upload"
+	PhaseDownload      Phase = "download"
+	PhaseVerify        Phase = "verify"
+	PhaseRestore       Phase = "restore"
+	PhaseDelete        Phase = "delete"
 )
 
 // Event is a point-in-time progress snapshot. Total may be zero when the

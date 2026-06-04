@@ -23,10 +23,12 @@ import (
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	awsretry "github.com/aws/aws-sdk-go-v2/aws/retry"
+	awsv4 "github.com/aws/aws-sdk-go-v2/aws/signer/v4"
 	awsconfig "github.com/aws/aws-sdk-go-v2/config"
 	awss3 "github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/aws/aws-sdk-go-v2/service/s3/types"
 	"github.com/aws/smithy-go"
+	"github.com/aws/smithy-go/middleware"
 	smithyhttp "github.com/aws/smithy-go/transport/http"
 )
 
@@ -406,10 +408,11 @@ func (store *Store) putSingle(ctx context.Context, key, contentType string, obje
 	if _, err := object.file.Seek(0, io.SeekStart); err != nil {
 		return err
 	}
+	body := &progressReadSeeker{source: object.file, tracker: tracker}
 	input := &awss3.PutObjectInput{
 		Bucket:         aws.String(store.bucket),
 		Key:            aws.String(key),
-		Body:           object.file,
+		Body:           body,
 		ContentLength:  aws.Int64(object.size),
 		ChecksumSHA256: aws.String(object.sha256Base64),
 		IfNoneMatch:    aws.String("*"),
@@ -418,7 +421,7 @@ func (store *Store) putSingle(ctx context.Context, key, contentType string, obje
 	if contentType != "" {
 		input.ContentType = aws.String(contentType)
 	}
-	if _, err := store.client.PutObject(ctx, input); err != nil {
+	if _, err := store.client.PutObject(ctx, input, withPayloadSHA256(object.sha256Hex)); err != nil {
 		if isPreconditionFailure(err) {
 			return repository.ErrObjectExists
 		}
@@ -434,16 +437,75 @@ type partDescriptor struct {
 	offset       int64
 	size         int64
 	sha256Base64 string
+	sha256Hex    string
 	md5Base64    string
 	md5Hex       string
 }
 
+// progressReadSeeker reports the furthest logical byte position read. Seeking
+// backwards for an SDK retry does not make progress regress or count bytes a
+// second time.
+type progressReadSeeker struct {
+	source   io.ReadSeeker
+	tracker  *progress.Tracker
+	offset   int64
+	position int64
+}
+
+type payloadSHA256Middleware struct {
+	hash string
+}
+
+func (*payloadSHA256Middleware) ID() string {
+	return "GoArchivePrecomputedPayloadSHA256"
+}
+
+func (value *payloadSHA256Middleware) HandleFinalize(
+	ctx context.Context,
+	input middleware.FinalizeInput,
+	next middleware.FinalizeHandler,
+) (middleware.FinalizeOutput, middleware.Metadata, error) {
+	return next.HandleFinalize(awsv4.SetPayloadHash(ctx, value.hash), input)
+}
+
+func withPayloadSHA256(hash string) func(*awss3.Options) {
+	return func(options *awss3.Options) {
+		options.APIOptions = append(options.APIOptions, func(stack *middleware.Stack) error {
+			return stack.Finalize.Insert(
+				&payloadSHA256Middleware{hash: hash},
+				(&awsv4.ComputePayloadSHA256{}).ID(),
+				middleware.Before,
+			)
+		})
+	}
+}
+
+func (reader *progressReadSeeker) Read(buffer []byte) (int, error) {
+	read, err := reader.source.Read(buffer)
+	if read > 0 {
+		reader.position += int64(read)
+		reader.tracker.Set(reader.offset + reader.position)
+	}
+	return read, err
+}
+
+func (reader *progressReadSeeker) Seek(offset int64, whence int) (int64, error) {
+	position, err := reader.source.Seek(offset, whence)
+	if err == nil {
+		reader.position = position
+	}
+	return position, err
+}
+
 func (store *Store) putMultipart(ctx context.Context, key, contentType string, object spooledObject) error {
-	tracker := progress.NewTracker(store.progress, progress.PhaseUpload, store.logicalObjectName(key), object.size)
-	parts, err := describeParts(ctx, object.file, object.size, store.options.partSize)
+	logicalName := store.logicalObjectName(key)
+	preparation := progress.NewTracker(store.progress, progress.PhaseUploadPrepare, logicalName, object.size)
+	preparation.SetDetailImmediate("Calculating multipart checksums")
+	parts, err := describeParts(ctx, object.file, object.size, store.options.partSize, preparation)
 	if err != nil {
 		return err
 	}
+	preparation.SetDetailImmediate("Checking resumable uploads")
 	uploadID, completed, err := store.findResumableUpload(ctx, key, parts)
 	if err != nil {
 		return err
@@ -470,28 +532,32 @@ func (store *Store) putMultipart(ctx context.Context, key, contentType string, o
 			return errors.New("create multipart upload: S3 returned no upload ID")
 		}
 	}
+	preparation.Done()
+	tracker := progress.NewTracker(store.progress, progress.PhaseUpload, logicalName, object.size)
 	var resumed int64
 	for index := range completed {
 		resumed += parts[index].size
 	}
 	tracker.Set(resumed)
+	tracker.SetDetailImmediate("Uploading")
 
 	for index := len(completed); index < len(parts); index++ {
 		descriptor := parts[index]
 		var uploaded *awss3.UploadPartOutput
 		err := store.retryPart(ctx, func() error {
 			section := io.NewSectionReader(object.file, descriptor.offset, descriptor.size)
+			body := &progressReadSeeker{source: section, tracker: tracker, offset: descriptor.offset}
 			result, err := store.client.UploadPart(ctx, &awss3.UploadPartInput{
 				Bucket:            aws.String(store.bucket),
 				Key:               aws.String(key),
 				UploadId:          aws.String(uploadID),
 				PartNumber:        aws.Int32(descriptor.number),
-				Body:              section,
+				Body:              body,
 				ContentLength:     aws.Int64(descriptor.size),
 				ContentMD5:        aws.String(descriptor.md5Base64),
 				ChecksumAlgorithm: types.ChecksumAlgorithmSha256,
 				ChecksumSHA256:    aws.String(descriptor.sha256Base64),
-			})
+			}, withPayloadSHA256(descriptor.sha256Hex))
 			if err != nil {
 				return err
 			}
@@ -513,7 +579,7 @@ func (store *Store) putMultipart(ctx context.Context, key, contentType string, o
 			ETag:           uploaded.ETag,
 			ChecksumSHA256: aws.String(checksum),
 		})
-		tracker.Add(descriptor.size)
+		tracker.Set(descriptor.offset + descriptor.size)
 	}
 
 	_, err = store.client.CompleteMultipartUpload(ctx, &awss3.CompleteMultipartUploadInput{
@@ -539,7 +605,12 @@ func (store *Store) putMultipart(ctx context.Context, key, contentType string, o
 	return nil
 }
 
-func describeParts(ctx context.Context, file *os.File, size, partSize int64) ([]partDescriptor, error) {
+func describeParts(
+	ctx context.Context,
+	file *os.File,
+	size, partSize int64,
+	tracker *progress.Tracker,
+) ([]partDescriptor, error) {
 	partSize, err := selectMultipartPartSize(size, partSize)
 	if err != nil {
 		return nil, err
@@ -554,7 +625,10 @@ func describeParts(ctx context.Context, file *os.File, size, partSize int64) ([]
 		shaHash := sha256.New()
 		md5Hash := md5.New()
 		section := io.NewSectionReader(file, offset, partLength)
-		written, err := io.Copy(io.MultiWriter(shaHash, md5Hash), contextReader{ctx: ctx, reader: section})
+		written, err := io.Copy(io.MultiWriter(shaHash, md5Hash), progress.Reader{
+			Source:  contextReader{ctx: ctx, reader: section},
+			Tracker: tracker,
+		})
 		if err != nil {
 			return nil, fmt.Errorf("read multipart part %d: %w", number, err)
 		}
@@ -568,6 +642,7 @@ func describeParts(ctx context.Context, file *os.File, size, partSize int64) ([]
 			offset:       offset,
 			size:         partLength,
 			sha256Base64: base64.StdEncoding.EncodeToString(shaDigest),
+			sha256Hex:    hex.EncodeToString(shaDigest),
 			md5Base64:    base64.StdEncoding.EncodeToString(md5Digest),
 			md5Hex:       hex.EncodeToString(md5Digest),
 		})

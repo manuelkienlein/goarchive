@@ -305,6 +305,15 @@ Mehrere Quellen werden im Archiv unter eindeutigen Präfixen abgelegt.
 Symlinks werden erfasst, aber nicht verfolgt. Leere Verzeichnisse bleiben im
 Manifest erhalten. Für S3 werden erzeugte Objekte zunächst im Working Directory
 gespult, damit Größe und SHA-256 vor der Veröffentlichung feststehen.
+Packaging, S3-Spooling und Upload desselben ZIP-Parts erscheinen dabei in
+einer gemeinsamen `Archive part`-Zeile. Der abgeschlossene Packing-Status
+bleibt sichtbar, während Multipart-Prüfsummen vorbereitet oder Bytes
+übertragen werden. Single- und Multipart-Uploads aktualisieren den
+Uploadfortschritt während des tatsächlichen Lesens durch das AWS SDK. Beim
+lokalen Backend bleibt die ebenfalls abgeschlossene Part-Zeile zusammen mit
+den übrigen erfolgreichen Phasen im Terminal stehen. Die abschließende
+Zusammenfassung nennt Datei-, Verzeichnis- und Symlink-Anzahl, Quell- und
+Artifact-Größe, Part-Anzahl und Gesamtdauer.
 
 ### `archive list`
 

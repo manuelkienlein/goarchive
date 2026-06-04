@@ -344,7 +344,10 @@ func TestArchiveCreateAndListCommandsUseLocalService(t *testing.T) {
 	if err := root.Execute(); err != nil {
 		t.Fatalf("archive create error = %v; stderr = %q", err, createErr.String())
 	}
-	for _, want := range []string{"Created archive", "files: 1", "artifacts: 1"} {
+	for _, want := range []string{
+		"Created archive", "files: 1", "directories: 1", "symlinks: 0", "bytes: 7 (7 B)",
+		"artifacts: 1", "artifact_bytes:", "duration:",
+	} {
 		if !strings.Contains(createOut.String(), want) {
 			t.Errorf("create output %q does not contain %q", createOut.String(), want)
 		}
