@@ -395,11 +395,16 @@ die stabilen Profilaufrufe kurz, während H.264/MP4, HEVC/MP4, AV1/WebM,
 AV1/MP4 und FFV1/MKV explizit adressierbar sind. Ein gesetzter Level verhindert
 Stream-Copy, damit die angeforderte Neukompression tatsächlich stattfindet.
 
-Die Converter-Registry enthält drei Adapterklassen: interne Go-Adapter für
-BMP/PNG und WebP, isolierte FFmpeg-Prozesse für Bilddekodierung, Audio und Video
-sowie Ghostscript mit integrierter Baseline-Prüfung für PDF/A-2b. veraPDF ist
-eine automatisch genutzte beziehungsweise im Strict-Modus verpflichtende
-zweite Validierungsstufe. Jeder Adapter beschreibt Ziel,
+Die Converter-Registry enthält interne Go-Adapter für BMP/PNG und WebP sowie
+Pure-Go-Dokumentadapter für RTF → ODT/PDF und DOCX → PDF. Die RTF-Adapter
+nutzen ein neutrales Rich-Document-Modell; der PDF-Adapter rendert daraus einen
+reduzierten Wordprocessing-AST. Isolierte FFmpeg-Prozesse übernehmen
+Bilddekodierung, Audio und Video. LibreOffice mit einem temporären
+Benutzerprofil bleibt als breites, anwendungsnahes Writer-/Calc-/Impress-
+Backend registriert und wird für nicht nativ abgedeckte Office-Migrationen
+verwendet. Ghostscript übernimmt PDF/A-2b mit integrierter Baseline-Prüfung;
+veraPDF ist eine automatisch genutzte beziehungsweise im Strict-Modus
+verpflichtende zweite Validierungsstufe. Jeder Adapter beschreibt Ziel,
 Parameter, Abhängigkeiten und Validierungsschritte. Die Analyse bleibt auch bei
 fehlenden Programmen vollständig und markiert dann nur die Ausführbarkeit als
 fehlend. Ein Run bricht dagegen vor dem Staging ab, wenn ein für seine

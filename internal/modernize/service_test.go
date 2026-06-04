@@ -1,10 +1,12 @@
 package modernize
 
 import (
+	"archive/zip"
 	"context"
 	"encoding/binary"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"image"
 	"image/color"
 	"image/png"
@@ -100,6 +102,232 @@ func TestVideoProfilesKeepArchivalAndMassConversionDistinct(t *testing.T) {
 	}
 	if profile, err := normalizeProfile(""); err != nil || profile != ProfileCompatible {
 		t.Fatalf("default profile = %q, %v", profile, err)
+	}
+}
+
+func TestOfficePoliciesUseNativeAndApplicationAwareConverters(t *testing.T) {
+	rtf := inspection.FileFormat{Format: "rtf", MediaType: "text/rtf"}
+	selected, found := policyFor(ProfileCompatible, rtf, nil, nil)
+	if !found || selected.targetFormat != "odt" || selected.targetProfile != "odt" || selected.safety != SafetyReview {
+		t.Fatalf("RTF policy = %#v, found=%v", selected, found)
+	}
+	if strings.Contains(selected.rationale, "no automatic converter") {
+		t.Fatalf("RTF rationale still reports no converter: %q", selected.rationale)
+	}
+
+	wordMediaType := "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+	if got := resolveTargetAlias(wordMediaType, "pdf"); got != "office-pdf" {
+		t.Errorf("DOCX PDF alias = %q, want office-pdf", got)
+	}
+	if got := resolveTargetAlias(wordMediaType, "odf"); got != "odt" {
+		t.Errorf("DOCX ODF alias = %q, want odt", got)
+	}
+	if got := resolveTargetAlias("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "open-document"); got != "ods" {
+		t.Errorf("XLSX open-document alias = %q, want ods", got)
+	}
+	if got := resolveTargetAlias("application/vnd.openxmlformats-officedocument.presentationml.presentation", "odf"); got != "odp" {
+		t.Errorf("PPTX ODF alias = %q, want odp", got)
+	}
+	if got := resolveTargetAlias("application/pdf", "pdf"); got != "pdfa-2b" {
+		t.Errorf("ordinary PDF alias = %q, want pdfa-2b", got)
+	}
+
+	registry := defaultConverters(missingCommandRunner{}, "", false, compressionForLevel(5))
+	for _, target := range []string{"odt", "docx", "office-pdf"} {
+		if _, registered := registry[converterKey{sourceMediaType: wordMediaType, targetProfile: target}]; !registered {
+			t.Errorf("DOCX target %q is not registered", target)
+		}
+	}
+	if selected := registry[converterKey{sourceMediaType: "text/rtf", targetProfile: "odt"}]; selected.Name() != "goarchive-rtf-odt-native" {
+		t.Errorf("RTF ODT converter = %q", selected.Name())
+	}
+	if selected := registry[converterKey{sourceMediaType: "text/rtf", targetProfile: "office-pdf"}]; selected.Name() != "goarchive-rtf-pdf-native" {
+		t.Errorf("RTF PDF converter = %q", selected.Name())
+	}
+	if selected := registry[converterKey{sourceMediaType: wordMediaType, targetProfile: "office-pdf"}]; selected.Name() != "docx2pdf-go-native" {
+		t.Errorf("DOCX PDF converter = %q", selected.Name())
+	}
+}
+
+func TestRTFToODTConversionUsesNativeBackendWithoutLibreOffice(t *testing.T) {
+	workspace := t.TempDir()
+	source := filepath.Join(workspace, "legacy.rtf")
+	if err := os.WriteFile(source, []byte(`{\rtf1\ansi\deff0 {\fonttbl {\f0 Liberation Serif;}}\f0 Hello archive.}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	service := New()
+	service.runner = missingCommandRunner{}
+	report := filepath.Join(workspace, "report.json")
+
+	plan, err := service.Plan(context.Background(), app.ModernizeRequest{Paths: []string{source}})
+	if err != nil {
+		t.Fatalf("Plan() error = %v", err)
+	}
+	if len(plan.Recommendations) != 1 {
+		t.Fatalf("RTF plan = %#v", plan)
+	}
+	recommendation := plan.Recommendations[0]
+	if recommendation.TargetProfile != "odt" || recommendation.TargetFormat != "odt" || recommendation.Converter != "goarchive-rtf-odt-native" || !recommendation.Available || recommendation.Safety != SafetyReview {
+		t.Fatalf("RTF recommendation = %#v", recommendation)
+	}
+
+	result, err := service.Execute(context.Background(), app.ModernizeRequest{
+		Paths:      []string{source},
+		Mode:       ModeSuffix,
+		Suffix:     "_archive",
+		ReportPath: report,
+	})
+	if err != nil {
+		t.Fatalf("Execute() error = %v", err)
+	}
+	if result.Converted != 1 || result.Copied != 0 {
+		t.Fatalf("RTF result = %#v", result)
+	}
+	target := filepath.Join(workspace, "legacy_archive.odt")
+	if detected, err := inspection.DetectFormat(target); err != nil || detected.Format != "odt" {
+		t.Fatalf("ODT output = %#v, %v", detected, err)
+	}
+	contents, err := os.ReadFile(report)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var manifest provenanceManifest
+	if err := json.Unmarshal(contents, &manifest); err != nil {
+		t.Fatal(err)
+	}
+	if len(manifest.Entries) != 1 || manifest.Entries[0].Converter.Name != "goarchive-rtf-odt-native" || manifest.Entries[0].TargetFormat != "odt" {
+		t.Fatalf("RTF provenance = %#v", manifest.Entries)
+	}
+}
+
+func TestRTFToPDFRuleUsesNativeBackendWithoutLibreOffice(t *testing.T) {
+	workspace := t.TempDir()
+	source := filepath.Join(workspace, "Ivan Anschreiben.rtf")
+	if err := os.WriteFile(source, []byte(`{\rtf1\ansi\deff0 {\fonttbl {\f0 Arial;}}\f0\b Bewerbung\b0\par Sehr geehrte Damen und Herren,\par mit freundlichen Gr\'fc\'dfen.}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	service := New()
+	service.runner = missingCommandRunner{}
+	result, err := service.Execute(context.Background(), app.ModernizeRequest{
+		Paths:      []string{source},
+		Mode:       ModeSuffix,
+		Rules:      map[string]string{"rtf": "pdf"},
+		ReportPath: filepath.Join(workspace, "report.json"),
+	})
+	if err != nil {
+		t.Fatalf("Execute() error = %v", err)
+	}
+	if result.Converted != 1 {
+		t.Fatalf("RTF result = %#v", result)
+	}
+	target := filepath.Join(workspace, "Ivan Anschreiben_archive.pdf")
+	if detected, err := inspection.DetectFormat(target); err != nil || detected.Format != "pdf" {
+		t.Fatalf("PDF output = %#v, %v", detected, err)
+	}
+}
+
+func TestLibreOfficeConverterUsesIsolatedProfileWhenSelected(t *testing.T) {
+	workspace := t.TempDir()
+	source := filepath.Join(workspace, "legacy.rtf")
+	destination := filepath.Join(workspace, "legacy.odt")
+	if err := os.WriteFile(source, []byte(`{\rtf1\ansi LibreOffice backend.}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(destination, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	runner := &libreOfficeTestRunner{}
+	selected := libreOfficeConverter{
+		runner:          runner,
+		sourceExtension: "rtf",
+		family:          libreOfficeWriter,
+		target:          libreOfficeTarget{profile: "odt", format: "odt", filter: "writer8"},
+	}
+	if err := selected.Convert(context.Background(), source, destination); err != nil {
+		t.Fatal(err)
+	}
+	if err := selected.Validate(context.Background(), source, destination); err != nil {
+		t.Fatal(err)
+	}
+	if len(runner.calls) != 1 {
+		t.Fatalf("LibreOffice calls = %#v", runner.calls)
+	}
+	arguments := strings.Join(runner.calls[0], "\x00")
+	for _, expected := range []string{"--headless", "-env:UserInstallation=file:", "--convert-to\x00odt:writer8", ".rtf"} {
+		if !strings.Contains(arguments, expected) {
+			t.Errorf("LibreOffice arguments %q do not contain %q", arguments, expected)
+		}
+	}
+}
+
+func TestDOCXCanBeConvertedToPDFOrODTWithRules(t *testing.T) {
+	workspace := t.TempDir()
+	source := filepath.Join(workspace, "current.docx")
+	writeOfficePackage(t, source, "docx")
+
+	for _, test := range []struct {
+		name, rule, targetProfile, targetFormat, converter string
+	}{
+		{name: "PDF", rule: "pdf", targetProfile: "office-pdf", targetFormat: "pdf", converter: "docx2pdf-go-native"},
+		{name: "ODT", rule: "odt", targetProfile: "odt", targetFormat: "odt", converter: "libreoffice-writer-odt"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			runner := &libreOfficeTestRunner{}
+			service := New()
+			if test.rule == "pdf" {
+				service.runner = missingCommandRunner{}
+			} else {
+				service.runner = runner
+			}
+			plan, err := service.Plan(context.Background(), app.ModernizeRequest{
+				Paths: []string{source},
+				Rules: map[string]string{"docx": test.rule},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(plan.Recommendations) != 1 || plan.Recommendations[0].TargetProfile != test.targetProfile || plan.Recommendations[0].TargetFormat != test.targetFormat || plan.Recommendations[0].Converter != test.converter || !plan.Recommendations[0].Available {
+				t.Fatalf("DOCX %s plan = %#v", test.rule, plan)
+			}
+			result, err := service.Execute(context.Background(), app.ModernizeRequest{
+				Paths:      []string{source},
+				Rules:      map[string]string{"docx": test.rule},
+				Mode:       ModeSuffix,
+				Suffix:     "_" + strings.ToLower(test.name),
+				ReportPath: filepath.Join(workspace, "report-"+strings.ToLower(test.name)+".json"),
+			})
+			if err != nil {
+				t.Fatalf("DOCX %s Execute() error = %v", test.rule, err)
+			}
+			if result.Converted != 1 {
+				t.Fatalf("DOCX %s result = %#v", test.rule, result)
+			}
+			target := filepath.Join(workspace, "current_"+strings.ToLower(test.name)+"."+test.targetFormat)
+			if detected, err := inspection.DetectFormat(target); err != nil || detected.Format != test.targetFormat {
+				t.Fatalf("DOCX %s output = %#v, %v", test.rule, detected, err)
+			}
+		})
+	}
+}
+
+func TestLibreOfficeAvailabilityReportsMissingAndBrokenCommand(t *testing.T) {
+	selected := libreOfficeConverter{
+		runner:          missingCommandRunner{},
+		sourceExtension: "doc",
+		family:          libreOfficeWriter,
+		target:          libreOfficeTarget{profile: "docx", format: "docx", filter: "Office Open XML Text"},
+	}
+	if availability := selected.Availability(context.Background()); availability.Available || !containsString(availability.Missing, "LibreOffice (soffice)") {
+		t.Fatalf("missing LibreOffice availability = %#v", availability)
+	}
+	selected = libreOfficeConverter{
+		runner:          brokenLibreOfficeRunner{},
+		sourceExtension: "rtf",
+		family:          libreOfficeWriter,
+		target:          libreOfficeTarget{profile: "odt", format: "odt", filter: "writer8"},
+	}
+	if availability := selected.Availability(context.Background()); availability.Available || !containsString(availability.Missing, "working LibreOffice command") {
+		t.Fatalf("broken LibreOffice availability = %#v", availability)
 	}
 }
 
@@ -951,6 +1179,122 @@ func (mediaValidationRunner) Run(_ context.Context, name string, _ ...string) ([
 		return []byte(`{"streams":[{"codec_name":"hevc","codec_type":"video","codec_tag_string":"hvc1"}]}`), nil
 	}
 	return nil, nil
+}
+
+type libreOfficeTestRunner struct {
+	calls [][]string
+}
+
+type brokenLibreOfficeRunner struct{}
+
+func (brokenLibreOfficeRunner) LookPath(string) (string, error) {
+	return "/test/soffice", nil
+}
+
+func (brokenLibreOfficeRunner) Run(context.Context, string, ...string) ([]byte, error) {
+	return nil, errors.New("LibreOffice failed to start")
+}
+
+func (*libreOfficeTestRunner) LookPath(name string) (string, error) {
+	if name == "soffice" {
+		return "/test/soffice", nil
+	}
+	return "", errors.New(name + " unavailable")
+}
+
+func (runner *libreOfficeTestRunner) Run(_ context.Context, name string, arguments ...string) ([]byte, error) {
+	if len(arguments) == 2 && arguments[0] == "--headless" && arguments[1] == "--version" {
+		return []byte("LibreOffice test"), nil
+	}
+	runner.calls = append(runner.calls, append([]string{name}, arguments...))
+	var outputDirectory, target string
+	for index, argument := range arguments {
+		switch argument {
+		case "--outdir":
+			if index+1 < len(arguments) {
+				outputDirectory = arguments[index+1]
+			}
+		case "--convert-to":
+			if index+1 < len(arguments) {
+				target, _, _ = strings.Cut(arguments[index+1], ":")
+			}
+		}
+	}
+	if outputDirectory == "" || target == "" {
+		return nil, errors.New("missing LibreOffice conversion arguments")
+	}
+	outputPath := filepath.Join(outputDirectory, "source."+target)
+	switch target {
+	case "pdf":
+		if err := os.WriteFile(outputPath, []byte("%PDF-1.7\n1 0 obj<</Type/Catalog>>endobj\n%%EOF\n"), 0o600); err != nil {
+			return nil, err
+		}
+	case "odt", "ods", "odp", "docx", "xlsx", "pptx":
+		if err := writeOfficePackageFile(outputPath, target); err != nil {
+			return nil, err
+		}
+	default:
+		return nil, fmt.Errorf("unsupported test target %q", target)
+	}
+	return []byte("convert source to " + outputPath), nil
+}
+
+func writeOfficePackage(t *testing.T, path, format string) {
+	t.Helper()
+	if err := writeOfficePackageFile(path, format); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func writeOfficePackageFile(path, format string) error {
+	file, err := os.Create(path)
+	if err != nil {
+		return err
+	}
+	archive := zip.NewWriter(file)
+	entries := map[string]string{}
+	switch format {
+	case "odt":
+		entries["mimetype"] = "application/vnd.oasis.opendocument.text"
+		entries["content.xml"] = `<office:document-content xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0"/>`
+	case "ods":
+		entries["mimetype"] = "application/vnd.oasis.opendocument.spreadsheet"
+		entries["content.xml"] = `<office:document-content xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0"/>`
+	case "odp":
+		entries["mimetype"] = "application/vnd.oasis.opendocument.presentation"
+		entries["content.xml"] = `<office:document-content xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0"/>`
+	case "docx":
+		entries["[Content_Types].xml"] = `<?xml version="1.0"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>`
+		entries["word/document.xml"] = `<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"/>`
+	case "xlsx":
+		entries["[Content_Types].xml"] = `<?xml version="1.0"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/></Types>`
+		entries["xl/workbook.xml"] = `<workbook/>`
+	case "pptx":
+		entries["[Content_Types].xml"] = `<?xml version="1.0"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Override PartName="/ppt/presentation.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.presentation.main+xml"/></Types>`
+		entries["ppt/presentation.xml"] = `<presentation/>`
+	default:
+		archive.Close()
+		file.Close()
+		return fmt.Errorf("unsupported office package %q", format)
+	}
+	for name, contents := range entries {
+		entry, err := archive.Create(name)
+		if err != nil {
+			archive.Close()
+			file.Close()
+			return err
+		}
+		if _, err := entry.Write([]byte(contents)); err != nil {
+			archive.Close()
+			file.Close()
+			return err
+		}
+	}
+	if err := archive.Close(); err != nil {
+		file.Close()
+		return err
+	}
+	return file.Close()
 }
 
 func writeBMP(t *testing.T, path string, value image.Image) {

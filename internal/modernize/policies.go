@@ -212,13 +212,31 @@ func policyFor(profile string, detected inspection.FileFormat, videoCodecs, audi
 		}
 	}
 
+	if mediaType == "text/rtf" || mediaType == "application/rtf" {
+		return policy{
+			category:      "document",
+			targetFormat:  "odt",
+			targetProfile: "odt",
+			safety:        SafetyReview,
+			rationale:     "The Pure-Go RTF converter preserves the supported document structure without an external Office installation. Colors, unusual control words, complex tables, freely positioned layout, embedded pictures, and OLE objects may not map completely and require comparison with the original.",
+		}, true
+	}
 	if target, found := legacyDocumentTarget(mediaType); found {
 		return policy{
 			category:      "document",
 			targetFormat:  target,
-			targetProfile: "manual-" + target,
+			targetProfile: target,
 			safety:        SafetyReview,
-			rationale:     "This legacy office format should be migrated with an application-aware converter. Layout, formulas, macros, embedded objects, and fonts require manual validation; no automatic converter is enabled yet.",
+			rationale:     "GoArchive can migrate this legacy office format with the selected native or application-aware converter. Layout, formulas, macros, embedded objects, links, and substituted fonts still require manual validation against the original.",
+		}, true
+	}
+	if mediaType == "application/vnd.ms-publisher" || mediaType == "application/x-ole-storage" {
+		return policy{
+			category:      "document",
+			targetFormat:  "application-aware-open-format",
+			targetProfile: "manual-application-aware-open-format",
+			safety:        SafetyReview,
+			rationale:     "This compound office format needs an application-aware migration and semantic validation. GoArchive reports it, but no unambiguous automatic target is enabled.",
 		}, true
 	}
 	if mediaType == "application/vnd.rar" || mediaType == "application/x-rar-compressed" {
@@ -342,10 +360,6 @@ func legacyDocumentTarget(mediaType string) (string, bool) {
 		return "xlsx", true
 	case "application/vnd.ms-powerpoint":
 		return "pptx", true
-	case "text/rtf":
-		return "odt", true
-	case "application/vnd.ms-publisher", "application/x-ole-storage":
-		return "application-aware-open-format", true
 	default:
 		return "", false
 	}
@@ -369,8 +383,24 @@ func advisoryLegacyTarget(mediaType string) (string, bool) {
 func resolveTargetAlias(sourceMediaType, value string) string {
 	value = strings.ToLower(strings.TrimSpace(value))
 	switch value {
-	case "pdf", "pdf-a", "pdfa", "pdfa-2", "pdfa-2b":
+	case "pdf":
+		if officeFamilyForMediaType(sourceMediaType) != "" {
+			return "office-pdf"
+		}
 		return "pdfa-2b"
+	case "pdf-a", "pdfa", "pdfa-2", "pdfa-2b":
+		return "pdfa-2b"
+	case "open-document", "opendocument", "odf":
+		switch officeFamilyForMediaType(sourceMediaType) {
+		case libreOfficeWriter:
+			return "odt"
+		case libreOfficeCalc:
+			return "ods"
+		case libreOfficeImpress:
+			return "odp"
+		default:
+			return value
+		}
 	case "m4a", "aac":
 		return "m4a-aac"
 	case "mp4":

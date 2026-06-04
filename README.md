@@ -57,6 +57,8 @@ go run . modernize scan ./media --policy-file ./modernize-policy.example.yaml --
 go run . modernize run ./photos --target ./modernized
 go run . modernize run ./media --mode suffix --profile compact --compression-level 7
 go run . modernize run ./videos --mode suffix --video-codec hevc --video-container mp4 --compression-level 7
+go run . modernize run ./legacy.rtf --mode suffix
+go run . modernize run ./report.docx --mode suffix --rule docx=pdf
 go run . modernize run ./documents --mode replace --yes
 ```
 
@@ -166,8 +168,11 @@ PNG/FLAC, FFV1, H.264, HEVC, AV1 sowie PDF/A-2b ab. `modernize run` kann einen v
 Zielbaum erzeugen, `_archive`-Kopien neben den Quellen schreiben oder nach
 `--yes` transaktional ersetzen. Jede Ausgabe wird vor dem Commit dekodiert
 beziehungsweise fachlich validiert; SHA-256, Parameter und Prüfungen landen im
-Provenance-Bericht. Beratende Office-, PSD- und RAR-Regeln werden nicht
-automatisch konvertiert.
+Provenance-Bericht. RTF → ODT/PDF und DOCX → PDF laufen als Pure-Go-Converter
+direkt im Binary. LibreOffice bleibt das optionale anwendungsnahe Backend für
+alte DOC/XLS/PPT-Dateien sowie ODF-, Tabellen- und Präsentationskonvertierungen.
+Office-Migrationen bleiben wegen Layout, Schriften, Formeln, Makros und
+eingebetteten Objekten als `review` markiert.
 
 `compatible` ist das Standardprofil: moderne H.264-Streams werden verlustfrei
 nach MP4 umverpackt, übrige Legacy-Videos größenorientiert nach H.264/AAC

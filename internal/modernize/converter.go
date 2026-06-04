@@ -102,6 +102,12 @@ func defaultConverters(runner commandRunner, pdfICCProfile string, strictPDFA bo
 	register(videoTypes, "mp4-av1", newFFmpegConverterWithCompression(runner, ffmpegMP4AV1, compression))
 	register(videoTypes, "webm-av1", newFFmpegConverterWithCompression(runner, ffmpegWebMAV1, compression))
 	register([]string{"application/pdf", "application/postscript"}, "pdfa-2b", newPDFAConverter(runner, pdfICCProfile, strictPDFA))
+	// LibreOffice remains the broad, application-aware backend for legacy and
+	// complex office documents. Native converters registered afterwards take
+	// precedence for the focused conversions they can perform without an
+	// external runtime.
+	registerLibreOfficeConverters(registry, runner)
+	registerNativeOfficeConverters(registry)
 	return registry
 }
 

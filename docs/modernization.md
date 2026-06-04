@@ -149,8 +149,12 @@ deshalb im `suffix`- oder `directory`-Modus aufbewahrt werden.
 | WMA | FLAC oder M4A/AAC je Profil | ausführbar, aber vorhandener Verlust bleibt |
 | AVI, MOV, WMV/ASF, FLV, MPEG, 3GP, RealMedia und erkannte Legacy-Codecs | MP4/H.264, MP4/HEVC, MP4/AV1, WebM/AV1 oder MKV/FFV1 | ausführbar mit FFmpeg |
 | Nicht als PDF/A gekennzeichnetes PDF, PostScript | PDF/A-2b | ausführbar mit Ghostscript; veraPDF ist optional |
+| RTF | ODT; per Regel auch PDF | Pure Go ohne externe Installation, immer `review` |
+| DOC, XLS, PPT | DOCX, XLSX, PPTX | ausführbar mit LibreOffice, immer `review` |
+| DOCX | per Regel nach PDF oder ODT | PDF nativ; ODT mit LibreOffice, immer `review` |
+| ODT, XLSX/ODS, PPTX/ODP und jeweilige Template-/Makrovarianten | per Regel nach ODF, OOXML oder PDF | ausführbar mit LibreOffice, immer `review` |
 | PSD | manuelle Ebenen-/Master-Strategie | nur Empfehlung |
-| DOC, XLS, PPT, PUB, RTF, Lotus 1-2-3 | OOXML oder ODF | nur Empfehlung |
+| PUB, mehrdeutige OLE-Dateien, Lotus 1-2-3 | anwendungsspezifisches offenes Ziel | nur Empfehlung |
 | RAR | bewusstes Repacking in ein offenes Archivformat | nur Empfehlung |
 | Flash, MOBI, EOT | medien-/anwendungsspezifisches modernes Ziel | nur Empfehlung |
 
@@ -190,6 +194,47 @@ Für `compact`-Bilder dekodiert FFmpeg die Quelle und wendet dabei unter anderem
 Bildorientierung an. Die WebP-Kodierung selbst kommt aus der eingebetteten,
 [CGo-freien Go-Bibliothek `gen2brain/webp`](https://github.com/gen2brain/webp);
 eine separate WebP-Installation ist nicht nötig.
+
+RTF → ODT/PDF und DOCX → PDF sind in das GoArchive-Binary eingebettet und
+benötigen weder LibreOffice noch ein anderes installiertes Office-Paket. Für
+RTF wird der Inhalt mit [`go-rtf/rtf`](https://github.com/go-rtf/rtf) in das
+neutrale [`go-richdoc/richdoc`](https://github.com/go-richdoc/richdoc)-Modell
+geparst. [`go-odf/odf`](https://github.com/go-odf/odf) schreibt daraus ODT;
+[`docx2pdf-go`](https://github.com/bobyeoh/docx2pdf-go) rendert die unterstützte
+Dokumentstruktur als PDF. Die Abhängigkeiten sind Pure Go und werden statisch
+mit GoArchive gebaut.
+
+Der native RTF-Pfad deckt unter anderem Text, Unicode, Absätze,
+Überschriften, Listen, Hervorhebungen, Links, einfache Fußnoten und Lesezeichen
+ab. RTF-Farben, exotische Kontrollwörter, komplexe Tabellen, frei
+positioniertes Layout und eingebettete Bilder oder OLE-Objekte sind nicht
+vollständig abbildbar. Der native DOCX-Renderer deckt einen großen, aber nicht
+vollständigen Teil von WordprocessingML ab. Deshalb tragen diese Ausgaben
+weiterhin `review`; für besonders komplexe oder beweisrelevante Dokumente
+sollten Original und Ausgabe visuell verglichen werden.
+
+Die übrigen Office-Konvertierungen benötigen LibreOffice. Dazu zählen alte
+DOC/XLS/PPT-Dateien, RTF → DOCX, DOCX → ODT sowie Calc- und Impress-Ziele.
+GoArchive sucht `soffice` und `libreoffice` im `PATH`; auf macOS wird zusätzlich
+eine reguläre Installation unter `/Applications/LibreOffice.app` erkannt. Jeder
+Aufruf verwendet einen eigenen temporären Arbeitsbereich und ein isoliertes
+LibreOffice-Benutzerprofil, damit eine laufende Desktop-Instanz und persönliche
+Erweiterungen oder Einstellungen nicht in den Batch-Lauf hineinwirken. Auf
+macOS ist die Installation beispielsweise möglich mit:
+
+```bash
+brew install --cask libreoffice
+"/Applications/LibreOffice.app/Contents/MacOS/soffice" --version
+```
+
+Die offiziellen Namen der verwendeten Writer-, Calc- und Impress-Exportfilter
+stammen aus der
+[LibreOffice-Filtertabelle](https://help.libreoffice.org/latest/en-US/text/shared/guide/convertfilters.html).
+GoArchive prüft automatisch, dass genau eine nicht leere Ausgabe entstand und
+dass deren inhaltsbasiert erkanntes Format dem Ziel entspricht. Diese
+technischen Prüfungen beweisen jedoch keine semantische Gleichheit: Ersetzte
+Schriften, verschobenes Layout, externe Links, Formeln, Makros und eingebettete
+Objekte müssen weiterhin am Original kontrolliert werden.
 
 PDF/A benötigt `gs` (Ghostscript) und ein sRGB-ICC-Profil. GoArchive führt die
 Erzeugung und Baseline-Validierung selbst im CLI-Workflow aus; ein separater
@@ -443,8 +488,8 @@ nachzuvollziehenden Vererbungsketten oder Zyklen.
 Ausgabemodus, Zielpfad, Suffix, Reportpfad und die Bestätigung `--yes` gehören
 absichtlich nicht in eine Policy. Damit kann das Laden einer fremden Policy
 weder Originale ersetzen noch einen Zielort festlegen. Policies enthalten auch
-keine freien Shell-, FFmpeg- oder Ghostscript-Argumente; sie können nur
-Converter auswählen, die GoArchive registriert und validiert hat.
+keine freien Shell-, FFmpeg-, LibreOffice- oder Ghostscript-Argumente; sie
+können nur Converter auswählen, die GoArchive registriert und validiert hat.
 
 ### Regeln per Flag überschreiben
 
@@ -467,7 +512,58 @@ Unterstützte Zielnamen und Aliase sind:
 - `mp4-av1` für AV1 im MP4-Container,
 - `mkv` oder `ffv1` für `mkv-ffv1`,
 - `webm` oder `av1` für `webm-av1`,
-- `pdf`, `pdf-a` oder `pdfa` für `pdfa-2b`.
+- `pdf`, `pdf-a` oder `pdfa` für `pdfa-2b`, wenn die Quelle bereits PDF oder
+  PostScript ist,
+- `odt`, `docx` oder `pdf` für Writer-Dokumente,
+- `ods`, `xlsx` oder `pdf` für Calc-Tabellen,
+- `odp`, `pptx` oder `pdf` für Impress-Präsentationen,
+- `odf`, `open-document` oder `opendocument` als familienabhängiger Alias für
+  ODT, ODS beziehungsweise ODP.
+
+Bei Office-Quellen bedeutet `pdf` eine normale PDF-Ausgabe über den jeweils
+registrierten Dokument-Converter, nicht PDF/A. RTF und DOCX nutzen dafür den
+nativen Go-Pfad; andere Writer-, Calc- und Impress-Quellen LibreOffice. Für ein
+PDF/A-Ergebnis sind bewusst zwei kontrollierbare Schritte nötig: zuerst Office
+→ PDF, anschließend PDF → PDF/A-2b. Aktuelle Office- und ODF-Dateien gelten
+ohne eigene Regel weiterhin als `current`.
+
+Beispiele für einmalige Konvertierungen mit Kopie neben dem Original:
+
+```bash
+goarchive modernize run ./legacy.rtf --mode suffix
+goarchive modernize run ./legacy.rtf --mode suffix --rule rtf=pdf
+goarchive modernize run ./bericht.docx --mode suffix --rule docx=odt
+goarchive modernize run ./bericht.docx --mode suffix --rule docx=pdf
+goarchive modernize run ./tabellen --mode suffix --rule xlsx=ods
+goarchive modernize run ./folien --mode suffix --rule pptx=pdf
+```
+
+Wiederkehrende Dokumentstrategien gehören in benannte Policies:
+
+```yaml
+modernize:
+  policies:
+    open-documents:
+      extends: compatible
+      rules:
+        doc: odt
+        docx: odt
+        xls: ods
+        xlsx: ods
+        ppt: odp
+        pptx: odp
+
+    reference-pdfs:
+      extends: compatible
+      rules:
+        rtf: pdf
+        doc: pdf
+        docx: pdf
+        xls: pdf
+        xlsx: pdf
+        ppt: pdf
+        pptx: pdf
+```
 
 Ein unbekanntes oder für den tatsächlich erkannten Quellmedientyp nicht
 registriertes Ziel ist ein Fehler. Ein Formatausschluss hat Vorrang vor einer
@@ -538,6 +634,11 @@ veraPDF läuft automatisch mit Profil `2b`, wenn es verfügbar ist, und ist mit
 `--strict-pdfa` zwingend. Ghostscript läuft mit einer
 Kompatibilitätspolitik, die bei nicht abbildbaren PDF/A-Eigenschaften abbricht,
 anstatt sie still zu übernehmen oder zu entfernen.
+Native RTF-/DOCX-Ausgaben und LibreOffice-Ausgaben werden auf reguläre, nicht
+leere Dateien und das inhaltsbasiert erkannte Zielformat geprüft. ODT wird
+zusätzlich wieder in das neutrale Dokumentmodell geparst. Wegen möglicher
+semantischer Änderungen bleibt die Sicherheitsstufe unabhängig vom Ziel immer
+`review`.
 
 Im Modus `replace` werden beim Commit die Originale zunächst innerhalb ihres
 Verzeichnisses auf temporäre Backupnamen verschoben. Schlägt irgendeine
@@ -568,6 +669,10 @@ angelegt. `--report <pfad>` setzt den Ort explizit.
 
 - Eine Transkodierung beweist technische Lesbarkeit, nicht semantische oder
   ästhetische Gleichheit. Stichproben bleiben bei lossy Profilen erforderlich.
+- Office-Ausgaben können Layout, Seitenumbrüche, Schriften, Formeln, Makros,
+  externe Links und eingebettete Objekte verändern oder verlieren. GoArchive
+  führt deshalb keine Office-Konvertierung als verlustfrei und ersetzt die
+  fachliche Sichtprüfung nicht.
 - PDF/A-Erzeugung schreibt ein neues PDF. Digitale Signaturen, interaktive
   Funktionen, Kommentare oder andere nicht sichtbare Strukturen können dabei
   unbrauchbar werden oder die Konvertierung zum Abbruch bringen.
