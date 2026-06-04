@@ -2,6 +2,7 @@ package inspection
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -285,5 +286,80 @@ func TestInventoryRejectsInvalidPathAndIgnorePatterns(t *testing.T) {
 		Paths: []string{root}, IgnoreFiles: []string{ignoreFile},
 	}); err == nil || !strings.Contains(err.Error(), ".archiveignore:1") {
 		t.Fatalf("Inventory() error = %v, want ignore file and line", err)
+	}
+}
+
+func TestInventoryCanSkipAndReportBrokenSymlink(t *testing.T) {
+	root := t.TempDir()
+	writeTestFile(t, filepath.Join(root, "readable.txt"), []byte("readable"))
+	broken := filepath.Join(root, "broken-link")
+	if err := os.Symlink(filepath.Join(root, "missing-target"), broken); err != nil {
+		t.Skipf("create symlink: %v", err)
+	}
+
+	result, err := New().Inventory(context.Background(), app.InventoryRequest{
+		Paths:           []string{root},
+		FollowSymlinks:  true,
+		ContinueOnError: true,
+	})
+	if err != nil {
+		t.Fatalf("Inventory() error = %v", err)
+	}
+	if len(result.Entries) != 1 || result.Entries[0].Name != "readable.txt" {
+		t.Errorf("entries = %#v", result.Entries)
+	}
+	if len(result.Errors) != 1 {
+		t.Fatalf("errors = %#v", result.Errors)
+	}
+	if result.Errors[0].Path != broken || result.Errors[0].Operation != "follow-symlink" || result.Errors[0].Message == "" {
+		t.Errorf("reported error = %#v", result.Errors[0])
+	}
+}
+
+func TestInventoryFailsOnBrokenSymlinkByDefault(t *testing.T) {
+	root := t.TempDir()
+	broken := filepath.Join(root, "broken-link")
+	if err := os.Symlink(filepath.Join(root, "missing-target"), broken); err != nil {
+		t.Skipf("create symlink: %v", err)
+	}
+
+	_, err := New().Inventory(context.Background(), app.InventoryRequest{
+		Paths:          []string{root},
+		FollowSymlinks: true,
+	})
+	if err == nil || !strings.Contains(err.Error(), "follow symlink") {
+		t.Fatalf("Inventory() error = %v, want broken-symlink error", err)
+	}
+}
+
+func TestInventorySkipModeContinuesWithAnotherSource(t *testing.T) {
+	root := t.TempDir()
+	writeTestFile(t, filepath.Join(root, "readable.txt"), []byte("readable"))
+	missing := filepath.Join(root, "missing")
+
+	result, err := New().Inventory(context.Background(), app.InventoryRequest{
+		Paths:           []string{missing, root},
+		ContinueOnError: true,
+	})
+	if err != nil {
+		t.Fatalf("Inventory() error = %v", err)
+	}
+	if len(result.Entries) != 1 || len(result.Errors) != 1 {
+		t.Fatalf("result = %#v", result)
+	}
+	if result.Errors[0].Path != missing || result.Errors[0].Operation != "inspect" {
+		t.Errorf("reported error = %#v", result.Errors[0])
+	}
+}
+
+func TestInventorySkipModeDoesNotSwallowCancellation(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	_, err := New().Inventory(ctx, app.InventoryRequest{
+		Paths:           []string{t.TempDir()},
+		ContinueOnError: true,
+	})
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("Inventory() error = %v, want context cancellation", err)
 	}
 }

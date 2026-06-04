@@ -159,6 +159,8 @@ goarchive inventory ./photos --type png --min-size 10MiB --duplicates \
   --output large-duplicate-pngs.csv
 goarchive inventory . --include-path 'photos/**' --exclude-name '*.tmp' \
   --respect-gitignore --ignore-file .archiveignore --output photos.csv
+goarchive inventory /data --follow-symlinks --on-error skip \
+  --error-output inventory-errors.csv --output inventory.csv
 ```
 
 `--type` und das gleichbedeutende `--include-type` vergleichen ohne Beachtung
@@ -185,6 +187,14 @@ weitere Dateien im selben, gitignore-artigen Format; ihre Regeln gelten relativ
 zum Verzeichnis der Ignore-Datei. Shell-Globs sollten in Anführungszeichen
 gesetzt werden.
 
+Standardmäßig beendet ein nicht lesbarer Pfad, ein defekter verfolgter Symlink
+oder ein Fehler beim Erkennen beziehungsweise Hashen den Lauf. Mit
+`--on-error skip` wird nur der betroffene Eintrag übersprungen und der übrige
+Baum weiter verarbeitet. `--error-output` schreibt dazu eine separate CSV mit
+`path`, `operation` und `error`; sie wird auch dann mit Kopfzeile erzeugt, wenn
+kein Fehler auftrat. Ungültige Filter, nicht lesbare explizite Ignore-Dateien
+und Abbruchsignale bleiben immer fatal.
+
 Duplikate werden vor dem Filtern über den vollständigen gescannten Bestand
 bestimmt. Daher werden alle Kopien derselben SHA-256-Gruppe mit `duplicate=true`
 und derselben `duplicate_copies`-Anzahl ausgegeben. Reguläre Dateien werden
@@ -204,6 +214,8 @@ komplette Verzeichnisbäume, deren Name mit einem Punkt beginnt.
 | `--exclude-name <muster>` | keiner | Dateinamenmuster ausschließen; wiederholbar |
 | `--respect-gitignore` | `false` | Verschachtelte `.gitignore`-Regeln anwenden |
 | `--ignore-file <datei>` | keiner | Zusätzliche gitignore-artige Regeldatei; wiederholbar |
+| `--on-error <modus>` | `fail` | Bei Pfadfehlern abbrechen (`fail`) oder fortfahren (`skip`) |
+| `--error-output <datei>` | keiner | Separate CSV für übersprungene Fehler; erfordert `--on-error skip` |
 | `--min-size <größe>` | keiner | Dateien ab dieser Größe exportieren |
 | `--max-size <größe>` | keiner | Dateien bis zu dieser Größe exportieren |
 | `--duplicates` | `false` | Nur Dateien aus Duplikatgruppen exportieren |

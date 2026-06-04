@@ -97,7 +97,18 @@ func (*Service) Inventory(ctx context.Context, request app.InventoryRequest) (ap
 		}
 		return pathFilter.skipEntry(filePath, info), nil
 	}
-	if _, err := scanWithSkipper(ctx, request.Paths, request.FollowSymlinks, request.Progress, skipEntry, visitor); err != nil {
+	var onError scanErrorHandler
+	if request.ContinueOnError {
+		onError = func(filePath, operation string, err error) error {
+			result.Errors = append(result.Errors, app.InventoryError{
+				Path: filePath, Operation: operation, Message: err.Error(),
+			})
+			return nil
+		}
+	}
+	if _, err := scanWithSkipperAndErrorHandler(
+		ctx, request.Paths, request.FollowSymlinks, request.Progress, skipEntry, onError, visitor,
+	); err != nil {
 		return app.InventoryResult{}, err
 	}
 	detectTracker.Done()

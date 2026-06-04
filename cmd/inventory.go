@@ -28,6 +28,8 @@ type inventoryOptions struct {
 	excludeNames     []string
 	respectGitIgnore bool
 	ignoreFiles      []string
+	onError          string
+	errorOutput      string
 	minimumSize      string
 	maximumSize      string
 	duplicatesOnly   bool
@@ -38,7 +40,7 @@ type inventoryOptions struct {
 }
 
 func newInventoryCmd(service app.InventoryService, ui *uiOptions) *cobra.Command {
-	options := inventoryOptions{output: "inventory.csv"}
+	options := inventoryOptions{output: "inventory.csv", onError: "fail"}
 	command := &cobra.Command{
 		Use:     "inventory [path]...",
 		Aliases: []string{"inv"},
@@ -71,6 +73,14 @@ func newInventoryCmd(service app.InventoryService, ui *uiOptions) *cobra.Command
 			if maximumSize > 0 && minimumSize > maximumSize {
 				return fmt.Errorf("--min-size cannot exceed --max-size")
 			}
+			onError, err := parseInventoryErrorMode(options.onError)
+			if err != nil {
+				return err
+			}
+			errorOutputPath := strings.TrimSpace(options.errorOutput)
+			if errorOutputPath != "" && onError != "skip" {
+				return fmt.Errorf("--error-output requires --on-error=skip")
+			}
 
 			outputPath := options.output
 			var excluded []string
@@ -83,6 +93,22 @@ func newInventoryCmd(service app.InventoryService, ui *uiOptions) *cobra.Command
 					return err
 				}
 				excluded = []string{outputPath}
+			}
+			if errorOutputPath == "-" {
+				return fmt.Errorf("--error-output must be a file path")
+			}
+			if errorOutputPath != "" {
+				errorOutputPath, err = filepath.Abs(errorOutputPath)
+				if err != nil {
+					return fmt.Errorf("resolve error output path: %w", err)
+				}
+				if outputPath != "-" && filepath.Clean(errorOutputPath) == filepath.Clean(outputPath) {
+					return fmt.Errorf("--output and --error-output must be different files")
+				}
+				if err := validateInventoryDestination(errorOutputPath, options.force); err != nil {
+					return fmt.Errorf("error output: %w", err)
+				}
+				excluded = append(excluded, errorOutputPath)
 			}
 
 			progressRun := startProgress(cmd, ui)
@@ -98,6 +124,7 @@ func newInventoryCmd(service app.InventoryService, ui *uiOptions) *cobra.Command
 				ExcludeDirectories:  options.excludeDirs,
 				RespectGitIgnore:    options.respectGitIgnore,
 				IgnoreFiles:         options.ignoreFiles,
+				ContinueOnError:     onError == "skip",
 				Filter: app.InventoryFilter{
 					Types:          inventoryIncludedTypes(&options),
 					ExcludeTypes:   options.excludeTypes,
@@ -112,6 +139,11 @@ func newInventoryCmd(service app.InventoryService, ui *uiOptions) *cobra.Command
 			if err != nil {
 				return fmt.Errorf("build inventory: %w", err)
 			}
+			if errorOutputPath != "" {
+				if err := writeInventoryErrorCSVFile(errorOutputPath, result.Errors, options.force); err != nil {
+					return err
+				}
+			}
 
 			if outputPath == "-" {
 				if err := writeInventoryCSV(cmd.OutOrStdout(), result.Entries); err != nil {
@@ -119,8 +151,9 @@ func newInventoryCmd(service app.InventoryService, ui *uiOptions) *cobra.Command
 				}
 				_, err = fmt.Fprintf(
 					cmd.ErrOrStderr(),
-					"Exported %d of %d files (%s) to stdout\n",
+					"Exported %d of %d files (%s) to stdout%s\n",
 					len(result.Entries), result.ScannedFiles, humanBytes(result.ExportedBytes),
+					inventoryErrorSummary(result.Errors, errorOutputPath),
 				)
 				return err
 			}
@@ -130,9 +163,10 @@ func newInventoryCmd(service app.InventoryService, ui *uiOptions) *cobra.Command
 			}
 			_, err = fmt.Fprintf(
 				cmd.OutOrStdout(),
-				"Exported %d of %d files (%s of %s) to %s\n",
+				"Exported %d of %d files (%s of %s) to %s%s\n",
 				len(result.Entries), result.ScannedFiles,
 				humanBytes(result.ExportedBytes), humanBytes(result.ScannedBytes), outputPath,
+				inventoryErrorSummary(result.Errors, errorOutputPath),
 			)
 			return err
 		},
@@ -149,6 +183,8 @@ func newInventoryCmd(service app.InventoryService, ui *uiOptions) *cobra.Command
 	flags.StringSliceVar(&options.excludeNames, "exclude-name", nil, "file name pattern to exclude (repeatable)")
 	flags.BoolVar(&options.respectGitIgnore, "respect-gitignore", false, "apply .gitignore files found below each source")
 	flags.StringSliceVar(&options.ignoreFiles, "ignore-file", nil, "additional gitignore-style rule file (repeatable)")
+	flags.StringVar(&options.onError, "on-error", "fail", "error handling for unreadable paths: fail or skip")
+	flags.StringVar(&options.errorOutput, "error-output", "", "CSV report for skipped path errors (requires --on-error=skip)")
 	flags.StringVar(&options.minimumSize, "min-size", "", "minimum file size, for example 10MiB")
 	flags.StringVar(&options.maximumSize, "max-size", "", "maximum file size, for example 1GiB")
 	flags.BoolVar(&options.duplicatesOnly, "duplicates", false, "export only files whose SHA-256 occurs more than once")
@@ -162,7 +198,7 @@ func newInventoryCmd(service app.InventoryService, ui *uiOptions) *cobra.Command
 
 func inventoryFlagsChanged(command *cobra.Command) bool {
 	for _, name := range []string{
-		"output", "type", "include-type", "exclude-type", "exclude-dir", "include-path", "exclude-path", "exclude-name", "respect-gitignore", "ignore-file", "min-size", "max-size", "duplicates", "unique", "follow-symlinks", "ignore-hidden", "force",
+		"output", "type", "include-type", "exclude-type", "exclude-dir", "include-path", "exclude-path", "exclude-name", "respect-gitignore", "ignore-file", "on-error", "error-output", "min-size", "max-size", "duplicates", "unique", "follow-symlinks", "ignore-hidden", "force",
 	} {
 		if command.Flags().Changed(name) {
 			return true
@@ -216,7 +252,36 @@ func writeInventoryCSV(writer io.Writer, entries []app.InventoryEntry) error {
 	return nil
 }
 
+func writeInventoryErrorCSV(writer io.Writer, inventoryErrors []app.InventoryError) error {
+	csvWriter := csv.NewWriter(writer)
+	if err := csvWriter.Write([]string{"path", "operation", "error"}); err != nil {
+		return fmt.Errorf("write error CSV header: %w", err)
+	}
+	for _, inventoryError := range inventoryErrors {
+		if err := csvWriter.Write([]string{inventoryError.Path, inventoryError.Operation, inventoryError.Message}); err != nil {
+			return fmt.Errorf("write error CSV record for %q: %w", inventoryError.Path, err)
+		}
+	}
+	csvWriter.Flush()
+	if err := csvWriter.Error(); err != nil {
+		return fmt.Errorf("flush error CSV: %w", err)
+	}
+	return nil
+}
+
 func writeInventoryCSVFile(path string, entries []app.InventoryEntry, force bool) (returnErr error) {
+	return writeInventoryOutputFile(path, force, func(writer io.Writer) error {
+		return writeInventoryCSV(writer, entries)
+	})
+}
+
+func writeInventoryErrorCSVFile(path string, inventoryErrors []app.InventoryError, force bool) error {
+	return writeInventoryOutputFile(path, force, func(writer io.Writer) error {
+		return writeInventoryErrorCSV(writer, inventoryErrors)
+	})
+}
+
+func writeInventoryOutputFile(path string, force bool, write func(io.Writer) error) (returnErr error) {
 	if err := validateInventoryDestination(path, force); err != nil {
 		return err
 	}
@@ -249,13 +314,33 @@ func writeInventoryCSVFile(path string, entries []app.InventoryEntry, force bool
 			_ = os.Remove(path)
 		}
 	}()
-	if err := writeInventoryCSV(file, entries); err != nil {
+	if err := write(file); err != nil {
 		return err
 	}
 	if err := file.Sync(); err != nil {
 		return fmt.Errorf("sync output file %q: %w", path, err)
 	}
 	return nil
+}
+
+func parseInventoryErrorMode(value string) (string, error) {
+	value = strings.ToLower(strings.TrimSpace(value))
+	switch value {
+	case "fail", "skip":
+		return value, nil
+	default:
+		return "", fmt.Errorf("invalid --on-error value %q: expected fail or skip", value)
+	}
+}
+
+func inventoryErrorSummary(inventoryErrors []app.InventoryError, outputPath string) string {
+	if len(inventoryErrors) == 0 {
+		return ""
+	}
+	if outputPath == "" {
+		return fmt.Sprintf("; skipped %d path errors", len(inventoryErrors))
+	}
+	return fmt.Sprintf("; skipped %d path errors (report: %s)", len(inventoryErrors), outputPath)
 }
 
 func validateInventoryDestination(path string, force bool) error {
