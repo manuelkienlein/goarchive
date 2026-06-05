@@ -1,0 +1,80 @@
+name: Tests
+
+on:
+  workflow_call:
+  push:
+    branches:
+      - main
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tests:
+    name: Tests (${{ matrix.name }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Linux
+            os: ubuntu-latest
+            quality: true
+          - name: macOS
+            os: macos-latest
+            quality: false
+          - name: Windows
+            os: windows-latest
+            quality: false
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+
+      - name: Check formatting
+        if: matrix.quality
+        shell: bash
+        run: |
+          set -euo pipefail
+          unformatted="$(gofmt -l $(git ls-files '*.go'))"
+          if [[ -n "$unformatted" ]]; then
+            printf 'The following files are not gofmt formatted:\n%s\n' "$unformatted"
+            exit 1
+          fi
+
+      - name: Run go vet
+        if: matrix.quality
+        run: go vet -tags=nodynamic ./...
+
+      - name: Run tests with race detector
+        if: matrix.quality
+        run: go test -race -tags=nodynamic -covermode=atomic -coverprofile=coverage.out ./...
+
+      - name: Run tests
+        if: ${{ !matrix.quality }}
+        run: go test -tags=nodynamic ./...
+
+      - name: Print coverage summary
+        if: matrix.quality
+        run: go tool cover -func=coverage.out
+
+      - name: Upload coverage
+        if: matrix.quality
+        uses: actions/upload-artifact@v7
+        with:
+          name: coverage
+          path: coverage.out
+          if-no-files-found: error
+          retention-days: 14
