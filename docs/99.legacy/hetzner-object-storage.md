@@ -1,4 +1,7 @@
-# Hetzner Object Storage einrichten
+---
+title: "Legacy: Hetzner Object Storage einrichten"
+description: "Archivierte Fassung der früheren Anleitung zur Einrichtung und Prüfung eines GoArchive-Repositorys in Hetzner Object Storage."
+---
 
 Diese Anleitung richtet GoArchive mit einem privaten Bucket in Hetzner Object
 Storage ein. Hetzner stellt dafür eine S3-kompatible API bereit; GoArchive

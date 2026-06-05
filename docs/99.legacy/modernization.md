@@ -1,4 +1,7 @@
-# Dateibestände modernisieren
+---
+title: "Legacy: Dateibestände modernisieren"
+description: "Archivierte Fassung des früheren GoArchive-Leitfadens zu Profilen, Policies, Konvertern, Validierung und Provenance."
+---
 
 `modernize` ist ein eigenständiger Migrationsworkflow. Er erkennt Formate anhand
 des Inhalts, untersucht bei Videos zusätzlich die enthaltenen Codecs und trennt
@@ -443,7 +446,7 @@ führen zum Abbruch, bevor der Bestand gescannt oder eine Ausgabe geschrieben
 wird. Hat die Datei kein `default_policy`, muss beim Aufruf `--policy` gesetzt
 sein. Relative ICC-Pfade beziehen sich auf das Verzeichnis der Policy-Datei.
 Ein vollständiges Beispiel liegt als
-[`modernize-policy.example.yaml`](../modernize-policy.example.yaml) im
+[`modernize-policy.example.yaml`](/examples/modernize-policy.example.yaml) im
 Projekt.
 
 Vor einem Scan oder einer Massenkonvertierung kann der eigenständige Katalog

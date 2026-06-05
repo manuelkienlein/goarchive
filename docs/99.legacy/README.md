@@ -1,4 +1,7 @@
-# GoArchive-Dokumentation
+---
+title: "Legacy: GoArchive-Dokumentation"
+description: "Archivierte Fassung der früheren GoArchive-Dokumentationsübersicht vor der Aufteilung in die neue Seitenstruktur."
+---
 
 GoArchive archiviert Dateien und Verzeichnisse in versionierten Repositories.
 Der aktuelle Stand unterstützt lokale und S3-Repositories, mehrteilige
@@ -8,18 +11,18 @@ ergänzt werden können.
 
 ## Einstieg
 
-- [Getting Started](getting-started.md) führt vom Build bis zum ersten Restore.
-- [Konfiguration](configuration.md) erklärt Suchpfade, Prioritäten und alle
+- [Getting Started](/docs/legacy/getting-started) führt vom Build bis zum ersten Restore.
+- [Konfiguration](/docs/legacy/configuration) erklärt Suchpfade, Prioritäten und alle
   Einstellungen.
-- [Hetzner Object Storage](hetzner-object-storage.md) führt durch Bucket,
+- [Hetzner Object Storage](/docs/legacy/hetzner-object-storage) führt durch Bucket,
   Credentials, S3-Konfiguration und einen vollständigen Smoke-Test.
-- [CLI-Referenz](cli-reference.md) beschreibt die verfügbaren Kommandos und
+- [CLI-Referenz](/docs/legacy/cli-reference) beschreibt die verfügbaren Kommandos und
   Optionen.
-- [Modernisierungsplanung](modernization.md) erklärt Policies, Empfehlungen und
+- [Modernisierungsplanung](/docs/legacy/modernization) erklärt Policies, Empfehlungen und
   Sicherheitsstufen.
-- [Repository- und Archivformat](storage-format.md) dokumentiert das dauerhafte
+- [Repository- und Archivformat](/docs/legacy/storage-format) dokumentiert das dauerhafte
   Layout sowie die Rolle von `repository.json` und `manifest.json`.
-- [Architektur und Roadmap](architecture.md) hält Komponenten,
+- [Architektur und Roadmap](/docs/legacy/architecture) hält Komponenten,
   Sicherheitsentscheidungen und geplante Ausbaustufen fest.
 
 ## Funktionsumfang

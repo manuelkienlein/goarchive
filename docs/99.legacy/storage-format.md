@@ -1,4 +1,7 @@
-# Repository- und Archivformat
+---
+title: "Legacy: Repository- und Archivformat"
+description: "Archivierte Fassung der früheren Beschreibung von Repository-Layout, Manifest, ZIP-Parts und Vollständigkeitsmodell."
+---
 
 Das Speicherformat ist unabhängig vom Storage-Backend aufgebaut. Ein lokales
 Repository bildet Objekt-Keys direkt als relative Pfade ab; das S3-Backend
@@ -185,4 +188,4 @@ Unbekannte Schema-Versionen werden abgelehnt, statt potenziell falsch
 interpretiert zu werden.
 
 Weitere Designentscheidungen und geplante Erweiterungen beschreibt die
-[Architekturdokumentation](architecture.md).
+[Architekturdokumentation](/docs/legacy/architecture).

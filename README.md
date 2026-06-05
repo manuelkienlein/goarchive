@@ -10,14 +10,14 @@ PDF/A anhand sicherer eingebauter Profile oder eigener deklarativer Policies.
 
 ## Dokumentation
 
-- [Dokumentationsübersicht](docs/README.md)
-- [Getting Started](docs/getting-started.md)
-- [Konfiguration](docs/configuration.md)
-- [Hetzner Object Storage](docs/hetzner-object-storage.md)
-- [CLI-Referenz](docs/cli-reference.md)
-- [Modernisierungsplanung](docs/modernization.md)
-- [Repository- und Archivformat](docs/storage-format.md)
-- [Architektur und Roadmap](docs/architecture.md)
+- [Dokumentationsübersicht](docs/index.md)
+- [Installation](docs/01.getting-started/installation.md)
+- [Quickstart](docs/01.getting-started/quickstart.md)
+- [Praxisleitfäden](docs/03.guides/common-workflows.md)
+- [Konfiguration](docs/04.reference/configuration.md)
+- [CLI-Referenz](docs/04.reference/cli/index.md)
+- [Repository- und Archivformat](docs/02.concepts/storage-format.md)
+- [Architektur und Entwicklung](docs/05.internals/architecture.md)
 
 ## Starten
 
@@ -196,9 +196,9 @@ Der Provenance-Bericht speichert Policy-Namen und effektiv verwendete Werte mit
 ab.
 
 Details zum Einstieg und zur Bedienung stehen in der
-[Dokumentation](docs/README.md). Das Repository-Layout, Manifest-Schema,
+[Dokumentation](docs/index.md). Das Repository-Layout, Manifest-Schema,
 Sicherheitsentscheidungen und die Roadmap beschreibt die
-[Architekturdokumentation](docs/architecture.md).
+[Architekturdokumentation](docs/05.internals/architecture.md).
 
 ## Bauen und testen
 
