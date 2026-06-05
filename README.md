@@ -10,7 +10,6 @@ PDF/A anhand sicherer eingebauter Profile oder eigener deklarativer Policies.
 
 ## Dokumentation
 
-- [Dokumentationsübersicht](docs/index.md)
 - [Einführung](docs/01.getting-started/01.introduction.md)
 - [Installation](docs/01.getting-started/02.installation.md)
 - [Quickstart für lokale und S3-Repositorys](docs/01.getting-started/03.quickstart.md)
@@ -198,7 +197,7 @@ Der Provenance-Bericht speichert Policy-Namen und effektiv verwendete Werte mit
 ab.
 
 Details zum Einstieg und zur Bedienung stehen in der
-[Dokumentation](docs/index.md). Das Repository-Layout, Manifest-Schema,
+[Dokumentation](docs/01.getting-started/01.introduction.md). Das Repository-Layout, Manifest-Schema,
 Sicherheitsentscheidungen und die Roadmap beschreibt die
 [Architekturdokumentation](docs/08.developers/02.architecture-and-modules.md).
 
