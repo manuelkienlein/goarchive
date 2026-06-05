@@ -1,0 +1,13 @@
+.git
+.github
+.idea
+bin
+
+docs/.docs-site/.data
+docs/.docs-site/.nuxt
+docs/.docs-site/.output
+docs/.docs-site/node_modules
+
+*.log
+*.tmp
+.DS_Store
