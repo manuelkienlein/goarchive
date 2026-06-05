@@ -45,7 +45,7 @@ export default defineAppConfig({
         {
           icon: 'i-lucide-terminal',
           label: 'CLI-Referenz',
-          to: '/docs/reference/cli',
+          to: '/docs/reference/cli-reference',
         },
         {
           icon: 'i-lucide-message-circle-question',

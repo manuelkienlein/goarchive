@@ -28,7 +28,7 @@ GoArchive begleitet den gesamten Lebenszyklus eines Dateibestands: analysieren, 
   color: neutral
   icon: i-lucide-terminal
   size: xl
-  to: /docs/reference/cli
+  to: /docs/reference/cli-reference
   variant: outline
   ---
   CLI-Referenz öffnen
@@ -46,7 +46,7 @@ Von der Bestandsaufnahme bis zum geprüften Restore sind alle Arbeitsschritte do
   :::u-page-feature
   ---
   icon: i-lucide-scan-search
-  to: /docs/guides/inventory
+  to: /docs/features/analysis-and-inventories
   ---
   #title
   Bestände verstehen
@@ -58,7 +58,7 @@ Von der Bestandsaufnahme bis zum geprüften Restore sind alle Arbeitsschritte do
   :::u-page-feature
   ---
   icon: i-lucide-archive
-  to: /docs/reference/cli/archive-and-restore
+  to: /docs/features/archives
   ---
   #title
   Reproduzierbar archivieren
@@ -70,7 +70,7 @@ Von der Bestandsaufnahme bis zum geprüften Restore sind alle Arbeitsschritte do
   :::u-page-feature
   ---
   icon: i-lucide-shield-check
-  to: /docs/concepts/integrity-and-safety
+  to: /docs/features/concepts#integrität-und-restore-sicherheit
   ---
   #title
   Integrität nachweisen
@@ -94,7 +94,7 @@ Von der Bestandsaufnahme bis zum geprüften Restore sind alle Arbeitsschritte do
   :::u-page-feature
   ---
   icon: i-lucide-cloud
-  to: /docs/guides/s3
+  to: /docs/features/repositories#amazon-s3-und-kompatible-object-stores
   ---
   #title
   Lokal oder S3
@@ -106,7 +106,7 @@ Von der Bestandsaufnahme bis zum geprüften Restore sind alle Arbeitsschritte do
   :::u-page-feature
   ---
   icon: i-lucide-wand-sparkles
-  to: /docs/guides/modernization
+  to: /docs/features/modernization
   ---
   #title
   Formate modernisieren
@@ -124,7 +124,7 @@ In drei Schritten zum geprüften Snapshot
   :::u-page-feature
   ---
   icon: i-lucide-folder-search-2
-  to: /docs/reference/cli/inspect-and-inventory
+  to: /docs/features/analysis-and-inventories
   ---
   #title
   1. Untersuchen
@@ -148,7 +148,7 @@ In drei Schritten zum geprüften Snapshot
   :::u-page-feature
   ---
   icon: i-lucide-history
-  to: /docs/reference/cli/archive-and-restore#restore-archive-id
+  to: /docs/reference/cli-reference#restore-archive-id
   ---
   #title
   3. Restore erproben

@@ -200,12 +200,9 @@ for (const { sourceRoute, source, number, href } of internalLinks) {
   }
 }
 
-const cliIndex = pages.get('/docs/reference/cli')
-if (!cliIndex) {
-  errors.push('Route /docs/reference/cli fehlt')
-}
-else if (!/^navigation:\s*false$/m.test(cliIndex.source)) {
-  errors.push(`${cliIndex.relativePath}: navigation: false fehlt; die CLI-Referenz erscheint sonst doppelt`)
+const cliReference = pages.get('/docs/reference/cli-reference')
+if (!cliReference) {
+  errors.push('Route /docs/reference/cli-reference fehlt')
 }
 
 if (errors.length) {

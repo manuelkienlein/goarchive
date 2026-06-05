@@ -27,10 +27,10 @@ Die Prüfung kontrolliert:
 
 - Frontmatter mit Seitentitel und Beschreibung,
 - doppelte H1-Überschriften im Docus-Seitenkörper,
-- sprechende Pfade ohne numerische Sortierpräfixe,
+- eindeutige öffentliche Routen trotz numerischer Sortierpräfixe,
 - Navigationstitel und Lucide-Icons der Menügruppen,
 - interne Routen, Beispiel-Downloads und Überschriftenanker,
-- die ausgeblendete redundante CLI-Indexnavigation,
+- vollständige und eindeutige Navigationsrouten,
 - alle im aktuellen GoArchive-Binary vorhandenen Befehle,
 - dokumentierte Befehlsüberschriften gegen `--help`,
 - Shell-Beispiele auf bekannte Befehle und Flags, ohne sie auszuführen.
@@ -51,9 +51,10 @@ der Prüfung wieder.
 
 Jede Dokumentationsseite besitzt `title` und `description` im Frontmatter. Im
 Markdown-Body beginnt die Gliederung mit H2, weil Docus den H1-Seitentitel und
-die Beschreibung bereits als Seitenkopf rendert. Die CLI-Übersichtsseite ist
-unter `/docs/reference/cli` erreichbar, mit `navigation: false` aber nicht als
-doppelter Unterpunkt im gleichnamigen Navigationszweig sichtbar.
+die Beschreibung bereits als Seitenkopf rendert. Nummerierte Datei- und
+Ordnerpräfixe steuern nur die Reihenfolge und werden aus der öffentlichen Route
+entfernt. Menügruppen benötigen keine zusätzliche `index.md`; die Navigation
+führt direkt zu den gebündelten Fachseiten.
 
 ## Produktions-Build
 
