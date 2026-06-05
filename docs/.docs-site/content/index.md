@@ -99,15 +99,9 @@ In drei Schritten zum geprüften Snapshot
   ---
   icon: i-lucide-folder-search-2
   orientation: horizontal
+  title: 1. Untersuchen
   to: /docs/inventory/analysis-and-duplicates
-  ui:
-    leading: h-6 p-0
-    leadingIcon: mt-0.5 size-5
-    title: leading-6
   ---
-  #title
-  1. Untersuchen
-
   #description
   Mit `inspect` und `inventory` Umfang, Formate und Auffälligkeiten des Quellbestands erfassen.
   :::
@@ -116,15 +110,9 @@ In drei Schritten zum geprüften Snapshot
   ---
   icon: i-lucide-package-check
   orientation: horizontal
+  title: 2. Archivieren und prüfen
   to: /docs/getting-started/quickstart
-  ui:
-    leading: h-6 p-0
-    leadingIcon: mt-0.5 size-5
-    title: leading-6
   ---
-  #title
-  2. Archivieren und prüfen
-
   #description
   Repository konfigurieren, Snapshot erzeugen und das Ergebnis direkt mit `archive verify` kontrollieren.
   :::
@@ -133,15 +121,9 @@ In drei Schritten zum geprüften Snapshot
   ---
   icon: i-lucide-history
   orientation: horizontal
+  title: 3. Restore erproben
   to: /docs/reference/cli-reference#restore-archive-id
-  ui:
-    leading: h-6 p-0
-    leadingIcon: mt-0.5 size-5
-    title: leading-6
   ---
-  #title
-  3. Restore erproben
-
   #description
   Die Wiederherstellung in einem separaten Ziel testen und damit nicht nur das Archiv, sondern den gesamten Rückweg absichern.
   :::
