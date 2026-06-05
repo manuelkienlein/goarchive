@@ -1,4 +1,7 @@
-# CLI-Referenz
+---
+title: "Legacy: CLI-Referenz"
+description: "Archivierte Fassung der früheren zusammenhängenden CLI-Referenz für GoArchive-Kommandos, Optionen und Beispiele."
+---
 
 Die allgemeine Form eines Aufrufs lautet:
 
@@ -467,7 +470,7 @@ Converter auswählen; Ausgabemodus und `--yes` bleiben immer Laufparameter.
 Zielbaum. `suffix` erzeugt nur modernisierte Kopien neben den Quellen.
 `replace` ersetzt die Quellen in einer rückrollbaren Commit-Phase und verlangt
 `--yes`. Details zu Profilen, Regeln, Abhängigkeiten und Grenzen stehen in der
-[Modernisierungsdokumentation](modernization.md).
+[Modernisierungsdokumentation](/docs/legacy/modernization).
 
 RTF wird standardmäßig ohne externe Office-Installation nach ODT konvertiert;
 `--rule rtf=pdf` und `--rule docx=pdf` verwenden ebenfalls Pure-Go-Converter.

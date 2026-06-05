@@ -1,4 +1,7 @@
-# Konfiguration
+---
+title: "Legacy: Konfiguration"
+description: "Archivierte Fassung der früheren GoArchive-Konfigurationsdokumentation mit Repository-, Archiv- und Modernize-Einstellungen."
+---
 
 GoArchive verwendet Viper, um Standardwerte, YAML-Konfiguration,
 Umgebungsvariablen und globale Cobra-Flags zusammenzuführen.
@@ -149,7 +152,7 @@ Datei mit `--policy-file` geladen werden. Diese enthält ebenfalls mehrere
 Policies und ersetzt den obigen Katalog für den Aufruf vollständig;
 `--policy` wählt daraus einen Namen und CLI-Flags haben weiterhin Vorrang. Das
 eigenständige Schema, die genaue Priorität und alle Regelziele beschreibt die
-[Modernisierungsdokumentation](modernization.md#policies-config-und-einzelne-overrides).
+[Modernisierungsdokumentation](/docs/legacy/modernization#policies-config-und-einzelne-overrides).
 
 Der konfigurierte Katalog kann direkt inspiziert werden:
 

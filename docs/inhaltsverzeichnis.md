@@ -1,0 +1,39 @@
+---
+title: "Inhalt"
+description: "Vollständige hierarchische Übersicht aller Einstiegsseiten, Praxisleitfäden, Referenzen, Konzepte, Interna und Hilfethemen."
+---
+- [Dokumentationsübersicht](/docs)
+- [Dokumentationsüberblick](/docs)
+- Einstieg
+  - [Installation](/docs/getting-started/installation)
+  - [Quickstart: erstes Archiv](/docs/getting-started/quickstart)
+- Praxisleitfäden
+  - [Häufige Workflows und Use Cases](/docs/guides/common-workflows)
+  - [Dateibestände analysieren und inventarisieren](/docs/guides/inventory)
+  - [S3 und kompatible Object Stores](/docs/guides/s3)
+  - [Hetzner Object Storage](/docs/guides/hetzner-object-storage)
+  - [Dateibestände modernisieren](/docs/guides/modernization)
+  - [Automatisierung, Skripte und CI](/docs/guides/automation)
+- Referenz
+  - [CLI-Übersicht](/docs/reference/cli)
+  - [Globale Optionen und Terminalverhalten](/docs/reference/cli/global-options)
+  - [`repository`](/docs/reference/cli/repository)
+  - [`archive` und `restore`](/docs/reference/cli/archive-and-restore)
+  - [`inspect` und `inventory`](/docs/reference/cli/inspect-and-inventory)
+  - [`modernize`](/docs/reference/cli/modernize)
+  - [`config`, `version` und `completion`](/docs/reference/cli/other)
+  - [Konfiguration](/docs/reference/configuration)
+  - [Modernize-Policy-Schema](/docs/reference/modernize-policy)
+- Konzepte und Garantien
+  - [Kernkonzepte](/docs/concepts/core-concepts)
+  - [Repository- und Archivformat](/docs/concepts/storage-format)
+  - [Integrität und Restore-Sicherheit](/docs/concepts/integrity-and-safety)
+  - [Grenzen und bewusste Nicht-Ziele](/docs/concepts/limitations)
+- Technische Interna
+  - [Architektur](/docs/internals/architecture)
+  - [Entwicklung, Build und Tests](/docs/internals/development)
+- Hilfe
+  - [FAQ](/docs/help/faq)
+  - [Fehlerbehebung](/docs/help/troubleshooting)
+  - [Glossar](/docs/help/glossary)
+  - [Index](/docs/help/uebersicht)

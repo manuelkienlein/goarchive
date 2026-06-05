@@ -1,0 +1,47 @@
+# Standalone catalog for `goarchive modernize policy ...` and
+# `goarchive modernize scan|run --policy-file ...`.
+# The schema version is mandatory. This catalog replaces the modernize section
+# of .goarchive.yaml when selected with --policy-file.
+schema_version: 1
+default_policy: mac-compatible
+
+policies:
+  archive-master:
+    extends: archive
+
+  mac-compatible:
+    extends: balanced
+    compression_level: 7
+    video_codec: hevc
+    video_container: mp4
+
+    # Keys are formats detected from content, not filename extensions.
+    rules:
+      wav: flac
+      avi: mp4-hevc
+
+    exclude_formats:
+      - pdf
+
+    # Relative paths are resolved from this policy file's directory.
+    # pdfa_icc_profile: ./profiles/srgb.icc
+    strict_pdfa: false
+
+  maximum-compression:
+    extends: compact
+    compression_level: 9
+    video_codec: av1
+    video_container: mp4
+
+  # Current Office files are otherwise considered current. This policy makes
+  # an explicit, review-required migration to open ODF formats.
+  open-documents:
+    extends: compatible
+    rules:
+      rtf: odt
+      doc: odt
+      docx: odt
+      xls: ods
+      xlsx: ods
+      ppt: odp
+      pptx: odp

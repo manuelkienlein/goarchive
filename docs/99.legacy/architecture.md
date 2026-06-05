@@ -1,4 +1,7 @@
-# Architekturentwurf
+---
+title: "Legacy: Architekturentwurf"
+description: "Archivierter Architekturentwurf mit den früheren Komponenten, Sicherheitsentscheidungen und Umsetzungsschritten von GoArchive."
+---
 
 ## Ziele und Grenzen
 

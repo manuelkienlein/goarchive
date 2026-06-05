@@ -1,4 +1,7 @@
-# Getting Started
+---
+title: "Legacy: Getting Started"
+description: "Archivierte Fassung des früheren GoArchive-Einstiegs vom lokalen Build bis zur Prüfung und Wiederherstellung eines Archivs."
+---
 
 Diese Anleitung erstellt ein lokales Repository, archiviert Beispieldaten,
 prüft das Ergebnis und stellt es in einem neuen Verzeichnis wieder her.
@@ -108,7 +111,7 @@ Für einen kompatiblen Dienst kann zusätzlich `--endpoint` gesetzt werden;
 bereits existieren. Das gewählte Prefix muss bei der Initialisierung leer sein.
 Eine konkrete Einrichtung für Hetzner inklusive Credentials, Endpoint,
 Lifecycle-Regel und Smoke-Test beschreibt
-[Hetzner Object Storage einrichten](hetzner-object-storage.md).
+[Hetzner Object Storage einrichten](/docs/legacy/hetzner-object-storage).
 
 ## 3. Repository initialisieren
 
@@ -243,7 +246,7 @@ Mit `--mode suffix` entstehen Kopien wie `video_archive.mp4`;
 Validierung. PDF/A
 benötigt Ghostscript und ein sRGB-ICC-Profil. Die CLI validiert eine Baseline
 selbst; `--strict-pdfa` verlangt zusätzlich veraPDF. Details stehen in der
-[Modernisierungsdokumentation](modernization.md).
+[Modernisierungsdokumentation](/docs/legacy/modernization).
 
 RTF → ODT/PDF und DOCX → PDF funktionieren direkt im GoArchive-Binary ohne
 LibreOffice. Aktuelle Office-Dateien brauchen weiterhin eine explizite Regel:
@@ -383,5 +386,5 @@ SHA-256-Prüfung jeder tatsächlich geschriebenen Datei bleibt aktiv.
 : Der Restore würde einen vorhandenen Pfad ersetzen. Prüfe das Ziel und nutze
   `--overwrite` nur, wenn die Ersetzung beabsichtigt ist.
 
-Weitere Details stehen in der [Konfigurationsdokumentation](configuration.md)
-und der [CLI-Referenz](cli-reference.md).
+Weitere Details stehen in der [Konfigurationsdokumentation](/docs/legacy/configuration)
+und der [CLI-Referenz](/docs/legacy/cli-reference).
