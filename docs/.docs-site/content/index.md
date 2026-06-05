@@ -6,6 +6,16 @@ seo:
 ---
 
 ::u-page-hero
+#headline
+  :::u-color-mode-image
+  ---
+  alt: GoArchive
+  class: mx-auto h-auto w-full max-w-2xl
+  dark: /logo-white.png
+  light: /logo-default.png
+  ---
+  :::
+
 #title
 Dateien langfristig sichern. [Nachvollziehbar.]{.text-primary}
 
@@ -37,82 +47,46 @@ GoArchive begleitet den gesamten Lebenszyklus eines Dateibestands: analysieren, 
 
 ::u-page-section
 #title
-Ein Werkzeug, der vollständige Lebenszyklus
+Drei Funktionen für den gesamten Dateilebenszyklus
 
 #description
-Von der Bestandsaufnahme bis zum geprüften Restore sind alle Arbeitsschritte dokumentiert – einschließlich Sicherheitsgrenzen, Speicherformat und Automatisierung.
+GoArchive bündelt Archivierung, Inventarisierung und Modernisierung in einem Werkzeug – nachvollziehbar, prüfbar und für lokale sowie S3-basierte Bestände.
 
 #features
   :::u-page-feature
   ---
-  icon: i-lucide-scan-search
-  to: /docs/features/analysis-and-inventories
-  ---
-  #title
-  Bestände verstehen
-
-  #description
-  Dateitypen, Größen, Altersstruktur und mögliche Duplikate untersuchen, bevor Daten verändert oder übertragen werden.
-  :::
-
-  :::u-page-feature
-  ---
   icon: i-lucide-archive
-  to: /docs/features/archives
+  to: /docs/archiving/archiving
   ---
   #title
-  Reproduzierbar archivieren
+  Dateiarchivierung
 
   #description
-  Unveränderliche Snapshots mit Manifest und Prüfsummen erstellen und anschließend gezielt verwalten.
+  Dateibestände als unveränderliche Snapshots mit Manifest und Prüfsummen lokal oder in S3 sichern, verifizieren und kontrolliert wiederherstellen.
   :::
 
   :::u-page-feature
   ---
-  icon: i-lucide-shield-check
-  to: /docs/features/concepts#integrität-und-restore-sicherheit
+  icon: i-lucide-clipboard-list
+  to: /docs/inventory/analysis-and-duplicates
   ---
   #title
-  Integrität nachweisen
+  Dateiinventarisierung
 
   #description
-  Archive vollständig prüfen und verstehen, welche Garantien GoArchive bei Übertragung und Wiederherstellung gibt.
+  Formate, Größen, Alter und Duplikate analysieren, Inventare als CSV-Snapshots festhalten und Bestandsänderungen vergleichen.
   :::
 
   :::u-page-feature
   ---
-  icon: i-lucide-rotate-ccw
-  to: /docs/getting-started/quickstart#7-in-ein-neues-ziel-wiederherstellen
+  icon: i-lucide-refresh-cw
+  to: /docs/modernize/function-and-profiles
   ---
   #title
-  Sicher wiederherstellen
+  Dateimodernisierung und Transformation
 
   #description
-  Ein Archiv in ein neues Ziel zurückspielen, Pfadkonflikte erkennen und den Restore kontrolliert validieren.
-  :::
-
-  :::u-page-feature
-  ---
-  icon: i-lucide-cloud
-  to: /docs/features/repositories#amazon-s3-und-kompatible-object-stores
-  ---
-  #title
-  Lokal oder S3
-
-  #description
-  Lokale Repositorys ebenso nutzen wie Amazon S3, Hetzner Object Storage und andere S3-kompatible Dienste.
-  :::
-
-  :::u-page-feature
-  ---
-  icon: i-lucide-wand-sparkles
-  to: /docs/features/modernization
-  ---
-  #title
-  Formate modernisieren
-
-  #description
-  Legacy-Formate regelbasiert in langfristig besser nutzbare Zielformate überführen – mit dokumentierten Backends und Grenzen.
+  Veraltete Formate regelbasiert in langfristig nutzbare Zielformate transformieren – mit sicheren Profilen, Validierung und dokumentierter Herkunft.
   :::
 ::
 
@@ -124,7 +98,12 @@ In drei Schritten zum geprüften Snapshot
   :::u-page-feature
   ---
   icon: i-lucide-folder-search-2
-  to: /docs/features/analysis-and-inventories
+  orientation: horizontal
+  to: /docs/inventory/analysis-and-duplicates
+  ui:
+    leading: h-6 p-0
+    leadingIcon: mt-0.5 size-5
+    title: leading-6
   ---
   #title
   1. Untersuchen
@@ -136,7 +115,12 @@ In drei Schritten zum geprüften Snapshot
   :::u-page-feature
   ---
   icon: i-lucide-package-check
+  orientation: horizontal
   to: /docs/getting-started/quickstart
+  ui:
+    leading: h-6 p-0
+    leadingIcon: mt-0.5 size-5
+    title: leading-6
   ---
   #title
   2. Archivieren und prüfen
@@ -148,7 +132,12 @@ In drei Schritten zum geprüften Snapshot
   :::u-page-feature
   ---
   icon: i-lucide-history
+  orientation: horizontal
   to: /docs/reference/cli-reference#restore-archive-id
+  ui:
+    leading: h-6 p-0
+    leadingIcon: mt-0.5 size-5
+    title: leading-6
   ---
   #title
   3. Restore erproben
@@ -160,10 +149,10 @@ In drei Schritten zum geprüften Snapshot
 
 ::u-page-section
 #title
-Bereit für den ersten geprüften Snapshot?
+Bereit, deine Dateibestände in den Griff zu bekommen?
 
 #description
-Der Quickstart führt in wenigen Minuten durch Konfiguration, Archivierung, Prüfung und Restore. Die Installationsseite deckt Binärdatei, Quellcode-Build und Voraussetzungen ab.
+Der Quickstart führt in wenigen Minuten durch Konfiguration, Archivierung, Prüfung und Restore. Danach kannst du direkt mit Inventarisierung oder Modernisierung weitermachen.
 
 #links
   :::u-button

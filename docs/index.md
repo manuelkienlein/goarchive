@@ -11,12 +11,13 @@ Entwicklungswerkzeuge und KI-Systeme gleichermaßen gut nutzbar.
 
 ## Der schnellste Einstieg
 
-1. [GoArchive installieren](/docs/getting-started/installation)
-2. [In wenigen Minuten zum ersten geprüften Archiv](/docs/getting-started/quickstart#lokaler-quickstart)
-3. Je nach Aufgabe bei [Repositorys](/docs/features/repositories),
-   [Archiven](/docs/features/archives) oder [Analyse und Inventaren](/docs/features/analysis-and-inventories) einsteigen
-4. Bei Bedarf in der [vollständigen CLI-Referenz](/docs/reference/cli-reference)
-   oder [Konfigurationsreferenz](/docs/reference/configuration) nachschlagen
+1. [GoArchive kennenlernen](/docs/getting-started/introduction)
+2. [GoArchive installieren](/docs/getting-started/installation)
+3. [In wenigen Minuten zum ersten geprüften Archiv](/docs/getting-started/quickstart#lokaler-quickstart)
+4. Je nach Aufgabe bei [Repositorys](/docs/archiving/repositories),
+   [Archiven](/docs/archiving/archiving) oder [Analyse und Inventaren](/docs/inventory/analysis-and-duplicates) einsteigen
+5. Bei Bedarf in der [vollständigen CLI-Referenz](/docs/reference/cli-reference)
+   oder [Konfigurationsreferenz](/docs/configuration/configuration) nachschlagen
 
 ## Was GoArchive heute kann
 
@@ -36,19 +37,19 @@ Entwicklungswerkzeuge und KI-Systeme gleichermaßen gut nutzbar.
 - **Ein lokales Backup anlegen:**
   [Erster Archiv-Lifecycle](/docs/getting-started/quickstart#lokaler-quickstart)
 - **Einen Bucket verwenden:**
-  [S3 und kompatible Object Stores](/docs/features/repositories#amazon-s3-und-kompatible-object-stores) sowie
-  [Hetzner Object Storage](/docs/features/repositories#hetzner-object-storage)
+  [S3 und kompatible Object Stores](/docs/archiving/repositories#amazon-s3-und-kompatible-object-stores) sowie
+  [Hetzner Object Storage](/docs/archiving/repositories#hetzner-object-storage)
 - **Duplikate oder Bestandsänderungen finden:**
-  [Dateibestände analysieren und inventarisieren](/docs/features/analysis-and-inventories)
+  [Dateibestände analysieren und inventarisieren](/docs/inventory/analysis-and-duplicates)
 - **Veraltete Formate migrieren:**
-  [Dateibestände modernisieren](/docs/features/modernization)
+  [Dateibestände modernisieren](/docs/modernize/function-and-profiles)
 - **Automatisieren:**
-  [Skripte und CI](/docs/features/automation-and-workflows#automatisierung)
+  [Skripte und CI](/docs/automation/automation-and-workflows#automatisierung)
 - **Ein beschädigtes Archiv untersuchen:**
-  [Integrität und Restore-Sicherheit](/docs/features/concepts#integrität-und-restore-sicherheit) und
+  [Integrität und Restore-Sicherheit](/docs/archiving/concepts-and-safety#integrität-und-restore-sicherheit) und
   [Fehlerbehebung](/docs/help/troubleshooting)
 - **Das Format oder den Code verstehen:**
-  [Speichermodell](/docs/features/concepts#speichermodell-und-archivformat) und
+  [Speichermodell](/docs/archiving/concepts-and-safety#speichermodell-und-archivformat) und
   [Architektur](/docs/developers/architecture-and-modules#architektur)
 
 ## Wichtige Grundsätze

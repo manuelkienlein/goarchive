@@ -11,14 +11,15 @@ PDF/A anhand sicherer eingebauter Profile oder eigener deklarativer Policies.
 ## Dokumentation
 
 - [Dokumentationsübersicht](docs/index.md)
-- [Installation](docs/01.getting-started/01.installation.md)
-- [Quickstart für lokale und S3-Repositorys](docs/01.getting-started/02.quickstart.md)
-- [Archive erstellen und verwalten](docs/02.features/02.archives.md)
-- [Analyse und Inventare](docs/02.features/03.analysis-and-inventories.md)
-- [Konfiguration](docs/03.reference/02.configuration.md)
-- [CLI-Referenz](docs/03.reference/01.cli-reference.md)
-- [Konzepte](docs/02.features/06.concepts.md)
-- [Architektur und Module](docs/04.developers/02.architecture-and-modules.md)
+- [Einführung](docs/01.getting-started/01.introduction.md)
+- [Installation](docs/01.getting-started/02.installation.md)
+- [Quickstart für lokale und S3-Repositorys](docs/01.getting-started/03.quickstart.md)
+- [Archive erstellen und verwalten](docs/02.archiving/01.archiving.md)
+- [Analyse und Inventare](docs/03.inventory/01.analysis-and-duplicates.md)
+- [Konfiguration](docs/06.configuration/01.configuration.md)
+- [CLI-Referenz](docs/07.reference/01.cli-reference.md)
+- [Konzepte und Sicherheit](docs/02.archiving/03.concepts-and-safety.md)
+- [Architektur und Module](docs/08.developers/02.architecture-and-modules.md)
 
 ## Starten
 
@@ -199,7 +200,7 @@ ab.
 Details zum Einstieg und zur Bedienung stehen in der
 [Dokumentation](docs/index.md). Das Repository-Layout, Manifest-Schema,
 Sicherheitsentscheidungen und die Roadmap beschreibt die
-[Architekturdokumentation](docs/04.developers/02.architecture-and-modules.md).
+[Architekturdokumentation](docs/08.developers/02.architecture-and-modules.md).
 
 ## Bauen und testen
 
