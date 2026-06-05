@@ -113,7 +113,7 @@ try {
 
   const markdownFiles = await listMarkdownFiles(docsDirectory)
   const documents = await Promise.all(markdownFiles.map(async file => ({ file, source: await readFile(file, 'utf8') })))
-  const cliDocuments = documents.filter(({ file }) => normalizedDocsPath(file).startsWith('reference/cli/'))
+  const cliDocuments = documents.filter(({ file }) => normalizedDocsPath(file) === 'reference/cli-reference.md')
   const cliText = cliDocuments.map(({ source }) => source.toLowerCase()).join('\n')
   const commandTree = await collectCommandTree()
 
@@ -124,7 +124,7 @@ try {
 
   const documentedPaths = new Map()
   for (const { file, source } of cliDocuments) {
-    for (const match of source.matchAll(/^## `([^`]+)`$/gm)) {
+    for (const match of source.matchAll(/^#{2,3} `([^`]+)`$/gm)) {
       if (match[1].includes(' oder ')) continue
       const commandPath = match[1].split(/\s+/).filter(token => !/^[<[].*[>\]]$/.test(token))
       documentedPaths.set(commandPath.join(' '), { commandPath, file })

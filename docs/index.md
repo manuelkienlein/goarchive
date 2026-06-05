@@ -5,17 +5,17 @@ description: "GoArchive ist eine Kommandozeilenanwendung zum Analysieren, Invent
 Die Kommandozeile basiert auf [Cobra](https://github.com/spf13/cobra), die
 Konfigurationsauflösung auf [Viper](https://github.com/spf13/viper).
 
-Diese Dokumentation ist als eigenständiger Markdown-Baum aufgebaut. Stabile
-Links, ein zentrales [Inhaltsverzeichnis](/docs/inhaltsverzeichnis) und genau
-eine von Docus gerenderte H1-Überschrift pro Seite machen ihn für Menschen,
+Diese Dokumentation ist als eigenständiger Markdown-Baum aufgebaut. Wenige,
+thematisch gebündelte Seiten und stabile Links machen ihn für Menschen,
 Entwicklungswerkzeuge und KI-Systeme gleichermaßen gut nutzbar.
 
 ## Der schnellste Einstieg
 
 1. [GoArchive installieren](/docs/getting-started/installation)
-2. [In wenigen Minuten zum ersten geprüften Archiv](/docs/getting-started/quickstart)
-3. [Die wichtigsten Praxisabläufe kennenlernen](/docs/guides/common-workflows)
-4. Bei Bedarf in der [vollständigen CLI-Referenz](/docs/reference/cli)
+2. [In wenigen Minuten zum ersten geprüften Archiv](/docs/getting-started/quickstart#lokaler-quickstart)
+3. Je nach Aufgabe bei [Repositorys](/docs/features/repositories),
+   [Archiven](/docs/features/archives) oder [Analyse und Inventaren](/docs/features/analysis-and-inventories) einsteigen
+4. Bei Bedarf in der [vollständigen CLI-Referenz](/docs/reference/cli-reference)
    oder [Konfigurationsreferenz](/docs/reference/configuration) nachschlagen
 
 ## Was GoArchive heute kann
@@ -34,22 +34,22 @@ Entwicklungswerkzeuge und KI-Systeme gleichermaßen gut nutzbar.
 ## Nach Aufgabe einsteigen
 
 - **Ein lokales Backup anlegen:**
-  [Erster Archiv-Lifecycle](/docs/getting-started/quickstart)
+  [Erster Archiv-Lifecycle](/docs/getting-started/quickstart#lokaler-quickstart)
 - **Einen Bucket verwenden:**
-  [S3 und kompatible Object Stores](/docs/guides/s3) sowie
-  [Hetzner Object Storage](/docs/guides/hetzner-object-storage)
+  [S3 und kompatible Object Stores](/docs/features/repositories#amazon-s3-und-kompatible-object-stores) sowie
+  [Hetzner Object Storage](/docs/features/repositories#hetzner-object-storage)
 - **Duplikate oder Bestandsänderungen finden:**
-  [Dateibestände analysieren und inventarisieren](/docs/guides/inventory)
+  [Dateibestände analysieren und inventarisieren](/docs/features/analysis-and-inventories)
 - **Veraltete Formate migrieren:**
-  [Dateibestände modernisieren](/docs/guides/modernization)
+  [Dateibestände modernisieren](/docs/features/modernization)
 - **Automatisieren:**
-  [Skripte und CI](/docs/guides/automation)
+  [Skripte und CI](/docs/features/automation-and-workflows#automatisierung)
 - **Ein beschädigtes Archiv untersuchen:**
-  [Integrität und Restore-Sicherheit](/docs/concepts/integrity-and-safety) und
+  [Integrität und Restore-Sicherheit](/docs/features/concepts#integrität-und-restore-sicherheit) und
   [Fehlerbehebung](/docs/help/troubleshooting)
 - **Das Format oder den Code verstehen:**
-  [Speicherformat](/docs/concepts/storage-format) und
-  [Architektur](/docs/internals/architecture)
+  [Speichermodell](/docs/features/concepts#speichermodell-und-archivformat) und
+  [Architektur](/docs/developers/architecture-and-modules#architektur)
 
 ## Wichtige Grundsätze
 
@@ -72,8 +72,7 @@ Entwicklungswerkzeuge und KI-Systeme gleichermaßen gut nutzbar.
 > sollte neben den Daten immer auch die verwendete GoArchive-Version oder das
 > passende Binary aufbewahrt werden.
 
-## Vollständige Navigation
+## Alphabetischer Einstieg
 
-Die hierarchische Seitenübersicht steht im
-[Inhaltsverzeichnis](/docs/inhaltsverzeichnis). Ein alphabetischer Einstieg ist
-über den [Index](/docs/help/uebersicht) möglich.
+Der [Index](/docs/help/uebersicht) führt direkt zu wichtigen Begriffen,
+Befehlen, Funktionen und Problemlösungen.
