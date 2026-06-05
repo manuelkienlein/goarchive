@@ -19,11 +19,12 @@ export default defineNuxtConfig({
 
   icon: {
     clientBundle: {
-      icons: ['lucide:terminal'],
+      icons: ['lucide:scan-search', 'lucide:terminal'],
     },
   },
 
   routeRules: {
+    '/docs': { redirect: '/docs/getting-started/introduction' },
     '/docs/getting-started': { redirect: '/docs/getting-started/introduction' },
     '/docs/getting-started/quickstart-local': { redirect: '/docs/getting-started/quickstart' },
     '/docs/getting-started/quickstart-s3': { redirect: '/docs/getting-started/quickstart' },
@@ -48,7 +49,7 @@ export default defineNuxtConfig({
     '/docs/automation': { redirect: '/docs/automation/automation-and-workflows' },
     '/docs/configuration': { redirect: '/docs/configuration/configuration' },
 
-    '/docs/user-guide': { redirect: '/docs' },
+    '/docs/user-guide': { redirect: '/docs/getting-started/introduction' },
     '/docs/user-guide/configuration': { redirect: '/docs/configuration/configuration' },
     '/docs/user-guide/repositories': { redirect: '/docs/archiving/repositories' },
     '/docs/user-guide/repositories/local': { redirect: '/docs/archiving/repositories' },
@@ -73,7 +74,7 @@ export default defineNuxtConfig({
     '/docs/user-guide/automation': { redirect: '/docs/automation/automation-and-workflows' },
     '/docs/user-guide/common-workflows': { redirect: '/docs/automation/automation-and-workflows' },
 
-    '/docs/guides': { redirect: '/docs' },
+    '/docs/guides': { redirect: '/docs/getting-started/introduction' },
     '/docs/guides/common-workflows': { redirect: '/docs/automation/automation-and-workflows' },
     '/docs/guides/inventory': { redirect: '/docs/inventory/inventories' },
     '/docs/guides/s3': { redirect: '/docs/archiving/repositories' },
@@ -139,8 +140,8 @@ export default defineNuxtConfig({
     '/docs/internals/development': { redirect: '/docs/developers/development' },
 
     '/docs/help': { redirect: '/docs/help/faq' },
-    '/docs/help/inhaltsverzeichnis': { redirect: '/docs' },
-    '/docs/inhaltsverzeichnis': { redirect: '/docs' },
+    '/docs/help/inhaltsverzeichnis': { redirect: '/docs/getting-started/introduction' },
+    '/docs/inhaltsverzeichnis': { redirect: '/docs/getting-started/introduction' },
   },
 
   nitro: {
