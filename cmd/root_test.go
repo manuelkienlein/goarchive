@@ -440,6 +440,9 @@ func TestInspectStatsCommandUsesLocalService(t *testing.T) {
 }
 
 func TestModernizePlanCommandUsesPolicyService(t *testing.T) {
+	// Converter readiness must not depend on tools installed on the test host.
+	t.Setenv("PATH", t.TempDir())
+
 	directory := t.TempDir()
 	bmpFile, err := os.Create(filepath.Join(directory, "legacy.bmp"))
 	if err != nil {
@@ -467,7 +470,18 @@ func TestModernizePlanCommandUsesPolicyService(t *testing.T) {
 	if err := root.Execute(); err != nil {
 		t.Fatalf("modernize scan error = %v; stderr = %q", err, stderr.String())
 	}
-	for _, want := range []string{"candidates: 2", "current: 1", "ready: 2", "bmp", "png", "lossless", "wav", "m4a"} {
+	for _, want := range []string{
+		"candidates: 2",
+		"current: 1",
+		"ready: 1",
+		"unavailable: 1",
+		"bmp",
+		"png",
+		"lossless",
+		"wav",
+		"m4a",
+		"Not executable: ffmpeg, ffprobe.",
+	} {
 		if !strings.Contains(stdout.String(), want) {
 			t.Errorf("plan output %q does not contain %q", stdout.String(), want)
 		}
