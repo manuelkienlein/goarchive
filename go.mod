@@ -10,7 +10,7 @@ require (
 	github.com/aws/aws-sdk-go-v2 v1.43.8
 	github.com/aws/aws-sdk-go-v2/config v1.32.39
 	github.com/aws/aws-sdk-go-v2/service/s3 v1.107.4
-	github.com/aws/smithy-go v1.27.10
+	github.com/aws/smithy-go v1.28.0
 	github.com/bobyeoh/docx2pdf-go v0.3.0
 	github.com/charmbracelet/colorprofile v0.4.3
 	github.com/gabriel-vasile/mimetype v1.4.15
