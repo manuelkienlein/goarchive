@@ -3,6 +3,7 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -31,7 +32,11 @@ func TestAddRepositoryPreservesCommentsAndSetsFirstDefault(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if info.Mode().Perm() != 0o640 {
+	if runtime.GOOS == "windows" {
+		if info.Mode().Perm()&0o200 == 0 {
+			t.Errorf("config permissions = %o, want writable file", info.Mode().Perm())
+		}
+	} else if info.Mode().Perm() != 0o640 {
 		t.Errorf("config permissions = %o, want 640", info.Mode().Perm())
 	}
 
