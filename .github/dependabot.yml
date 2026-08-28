@@ -11,6 +11,11 @@ updates:
     schedule:
       interval: weekly
 
+  - package-ecosystem: docker
+    directory: /docs/.docs-site
+    schedule:
+      interval: weekly
+
   - package-ecosystem: gomod
     directory: /
     schedule:
