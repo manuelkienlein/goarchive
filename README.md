@@ -1,217 +1,226 @@
-# GoArchive
+<p align="center">
+  <img src="docs/.docs-site/public/logo-default.png" alt="GoArchive" width="760">
+</p>
 
-GoArchive ist eine CLI zum Analysieren, Bündeln, Archivieren, Prüfen und
-Wiederherstellen von Dateien. Die Kommandozeile basiert auf
-[Cobra](https://github.com/spf13/cobra), die Konfiguration auf
-[Viper](https://github.com/spf13/viper). Lokale Repositories und S3-Backends
-sind nutzbar; große S3-Objekte werden per wiederaufnehmbarem Multipart-Upload
-übertragen. Der Modernisierungsworkflow konvertiert Bilder, Audio, Video und
-PDF/A anhand sicherer eingebauter Profile oder eigener deklarativer Policies.
+<h1 align="center">GoArchive</h1>
 
-## Dokumentation
+<p align="center">
+  <strong>Langzeitarchivierung, die sich prüfen lässt.</strong><br>
+  Analysieren · Inventarisieren · Modernisieren · Archivieren · Verifizieren · Wiederherstellen
+</p>
 
-- [Einführung](docs/01.getting-started/01.introduction.md)
-- [Installation](docs/01.getting-started/02.installation.md)
-- [Quickstart für lokale und S3-Repositorys](docs/01.getting-started/03.quickstart.md)
-- [Archive erstellen und verwalten](docs/02.archiving/01.archiving.md)
-- [Analyse und Inventare](docs/03.inventory/01.analysis-and-duplicates.md)
-- [Konfiguration](docs/06.configuration/01.configuration.md)
-- [CLI-Referenz](docs/07.reference/01.cli-reference.md)
-- [Konzepte und Sicherheit](docs/02.archiving/03.concepts-and-safety.md)
-- [Architektur und Module](docs/08.developers/02.architecture-and-modules.md)
+<p align="center">
+  <a href="https://github.com/manuelkienlein/goarchive/actions/workflows/test.yml"><img src="https://img.shields.io/github/actions/workflow/status/manuelkienlein/goarchive/test.yml?branch=main&amp;style=flat-square&amp;label=Tests" alt="Build- und Teststatus"></a>
+  <img src="https://img.shields.io/badge/Go-1.26.4-00ADD8?style=flat-square&amp;logo=go&amp;logoColor=white" alt="Go 1.26.4">
+  <img src="https://img.shields.io/badge/Plattform-Linux%20%7C%20macOS%20%7C%20Windows-253858?style=flat-square" alt="Linux, macOS und Windows">
+  <img src="https://img.shields.io/badge/Storage-lokal%20%7C%20S3-8A2BE2?style=flat-square" alt="Lokale und S3-Repositories">
+</p>
 
-## Starten
+<p align="center">
+  <a href="#in-60-sekunden-zum-ersten-archiv">Quickstart</a> ·
+  <a href="docs/01.getting-started/01.introduction.md">Dokumentation</a> ·
+  <a href="docs/07.reference/01.cli-reference.md">CLI-Referenz</a> ·
+  <a href="docs/02.archiving/03.concepts-and-safety.md">Sicherheitskonzept</a> ·
+  <a href="https://goarchive-cli.com">goarchive-cli.com</a>
+</p>
 
-```bash
-go run . --help
-go run . version
-go run . config
-go run . repository add
-go run . repository add local-main --path ./archives --init
-go run . repository add s3-cold --backend s3 --bucket my-archive-bucket --prefix goarchive --init
-go run . repository list
-go run . repository default local-main
-go run . repository show local-main
-go run . repository check local-main
-go run . archive create
-go run . archive create ./photos ./documents --name first-backup
-go run . archive list
-go run . archive verify
-go run . archive verify <archive-id>
-go run . archive verify <archive-id> --artifacts-only
-go run . archive delete
-go run . archive delete <archive-id> --yes
-go run . restore
-go run . restore <archive-id> --target ./restored
-go run . inspect stats ./photos
-go run . inspect stats ./photos --checksums
-go run . inspect formats ./photos
-go run . inventory create ./photos --output ./inventory.csv
-go run . inventory create ./photos --type png --min-size 10MiB --duplicates --output ./large-duplicate-pngs.csv
-go run . inventory compare ./old.csv ./new.csv --output ./inventory-changes.csv
-go run . modernize policy list
-go run . modernize policy show mac-compatible --policy-file ./modernize-policy.example.yaml
-go run . modernize policy validate ./modernize-policy.example.yaml
-go run . modernize scan ./photos ./documents
-go run . modernize scan ./media --policy-file ./modernize-policy.example.yaml
-go run . modernize scan ./media --policy-file ./modernize-policy.example.yaml --policy maximum-compression
-go run . modernize run ./photos --target ./modernized
-go run . modernize run ./media --mode suffix --profile compact --compression-level 7
-go run . modernize run ./videos --mode suffix --video-codec hevc --video-container mp4 --compression-level 7
-go run . modernize run ./legacy.rtf --mode suffix
-go run . modernize run ./report.docx --mode suffix --rule docx=pdf
-go run . modernize run ./documents --mode replace --yes
-```
+---
 
-Eine Beispielkonfiguration liegt in `.goarchive.example.yaml`; eine portable
-Modernize-Policy in `modernize-policy.example.yaml`. Die Anwendung
-sucht automatisch nach `.goarchive.yaml` im aktuellen Verzeichnis und im
-betriebssystemspezifischen Benutzer-Konfigurationsverzeichnis unter
-`goarchive/`. Alternativ kann eine Datei explizit angegeben werden:
+GoArchive bringt den vollständigen Lebenszyklus eines Dateiarchivs in eine
+einzige CLI: Bestände untersuchen, als CSV erfassen, veraltete Formate
+kontrolliert modernisieren, unveränderlich lokal oder in S3 speichern, per
+SHA-256 verifizieren und sicher wiederherstellen.
+
+Interaktive Wizards machen den Einstieg angenehm. Explizite Flags,
+maschinenlesbare Ausgaben und saubere `stdout`-/`stderr`-Trennung machen
+dieselben Abläufe zuverlässig automatisierbar.
+
+## Warum GoArchive?
+
+| | |
+| --- | --- |
+| **🔐 Nachweisbare Integrität**<br>SHA-256 für jedes gespeicherte ZIP-Part und jede Originaldatei. | **☁️ Lokal oder S3**<br>Ein Workflow für lokale Verzeichnisse, Amazon S3 und kompatible Object Stores. |
+| **🔎 Verstehen vor dem Archivieren**<br>Formate anhand ihres Inhalts erkennen, Duplikate finden und Inventare vergleichen. | **♻️ Formate zukunftsfähig machen**<br>Bilder, Audio, Video, Office-Dokumente und PDF/A über Profile oder eigene Policies modernisieren. |
+| **🧭 Für Menschen und Automation**<br>Geführte Terminal-Wizards sowie reproduzierbare, nicht-interaktive Befehle. | **📦 Portables Speichermodell**<br>Unabhängige ZIP-Parts, ein versioniertes Manifest und dokumentierte dauerhafte Formate. |
+
+## In 60 Sekunden zum ersten Archiv
+
+Voraussetzung für den Build aus dem Quellcode ist Go **1.26.4** oder neuer.
 
 ```bash
-go run . config --config ./config.yaml
+git clone https://github.com/manuelkienlein/goarchive.git
+cd goarchive
+go build -o ./bin/goarchive .
+
+mkdir -p ./demo/source
+printf 'Mein erstes GoArchive\n' > ./demo/source/readme.txt
+
+./bin/goarchive repository add local-main \
+  --path ./demo/repository \
+  --default \
+  --init
+
+./bin/goarchive inspect stats ./demo/source
+./bin/goarchive archive create ./demo/source --name first-backup
+./bin/goarchive archive list
+./bin/goarchive archive verify <ARCHIVE-ID>
+./bin/goarchive restore <ARCHIVE-ID> --target ./demo/restore-test
 ```
 
-Die globalen Werte können auch per Umgebungsvariable oder Flag überschrieben
-werden:
+`<ARCHIVE-ID>` wird von `archive create` ausgegeben und erscheint jederzeit
+erneut in `archive list`. Wer lieber geführt startet, kann die Argumente
+weglassen:
 
 ```bash
-GOARCHIVE_LOG_LEVEL=debug go run . config --working-dir ./work
-go run . repository list --repository s3-cold
+./bin/goarchive repository add
+./bin/goarchive archive create
+./bin/goarchive archive verify
+./bin/goarchive restore
 ```
 
-Die Priorität ist: Flags, Umgebungsvariablen, Konfigurationsdatei, Standardwerte.
+Der ausführliche [lokale und S3-Quickstart](docs/01.getting-started/03.quickstart.md)
+erklärt jeden Schritt und enthält einen sicheren Test-Restore.
 
-Wird `repository add` ohne Namen in einem Terminal gestartet, führt ein
-interaktiver Wizard durch lokale, AWS-S3-, Hetzner- und benutzerdefinierte
-S3-Konfigurationen. Auch `archive create`, `archive verify`, `archive delete`
-und `restore` bieten ohne Positionsargumente geführte Abläufe mit Repository-,
-Datei- oder Archivauswahl. `inventory create` öffnet ohne Pfade und lokale
-Optionen einen Wizard für Quellen, Filter und CSV-Ziel. Derselbe Unterbefehl
-steht vollständig flag-basiert für Skripte zur Verfügung. Längere Scan-,
-Formaterkennungs-, Hashing-,
-Modernisierungs-, Archiv-, Verify-, Restore- und S3-Operationen zeigen in
-interaktiven Terminals Status, Fortschritt, Übertragungsrate und – soweit
-berechenbar – ETA auf Standardfehler; die eigentliche Ergebnisausgabe auf
-Standardausgabe bleibt dadurch weiter pipe-fähig.
+## Installation
 
-## Vorbereiteter Command-Baum
+### Release-Binary
 
-```text
-goarchive
-├── repository add|remove|default|init|check|list|show|delete
-├── archive create|list|verify|delete
-├── restore
-├── inspect stats|formats
-├── inventory create|compare
-├── modernize scan|run
-├── config
-└── version
+Versionierte Archive für Linux, macOS und Windows sowie eine zentrale
+`checksums.txt` stehen unter [GitHub Releases](https://github.com/manuelkienlein/goarchive/releases)
+bereit. Nach dem Entpacken genügt:
+
+```bash
+./goarchive version
+./goarchive --help
 ```
 
-`repository add/remove/default/init/check/list/show/delete`,
-`archive create/list/verify/delete`, `restore`, `config`, `version` sowie
-`inspect stats/formats`, `inventory create/compare` und der vollständige
-`modernize scan/run`-Workflow funktionieren bereits.
-`repository add` pflegt die YAML-Konfiguration und kann mit `--init` eine neue
-lokale oder S3-Destination direkt initialisieren. `repository default` beziehungsweise
-das Alias `repository use` speichert die Standardauswahl. `repository remove`
-entfernt nur die Konfiguration, während `repository delete` nach expliziter
-Bestätigung die Repository-Daten löscht. Bei S3 bleibt der Bucket selbst
-erhalten. `repository init` initialisiert eine konfigurierte Destination mit
-einer versionierten `repository.json`. `repository check` validiert Identität,
-Metadaten und Object-Layout. Relative Repository- und Working-Directory-Pfade
-werden relativ zur Config-Datei aufgelöst.
+### Container
 
-`archive create` inventarisiert lokale Quellen, bündelt reguläre Dateien in
-unabhängige ZIP-Parts und berechnet SHA-256 für Originaldateien und gespeicherte
-Artifacts. Leere Verzeichnisse und Symlinks werden im Manifest erhalten, aber
-Symlinks werden nicht verfolgt. `manifest.json` wird als letzter Commit-Schritt
-geschrieben; `archive list` zeigt nur Archive mit einem vollständigen, gültigen
-Manifest.
+Das Multi-Arch-Image für Linux (`amd64` und `arm64`) läuft standardmäßig ohne
+Root-Rechte:
 
-`archive verify` prüft standardmäßig zuerst die SHA-256-Checksums der
-gespeicherten ZIP-Parts und anschließend ZIP-Struktur, CRC sowie SHA-256 jeder
-Originaldatei. `--artifacts-only` beschränkt die Prüfung auf Manifest und
-gespeicherte Parts, ohne deren Inhalte zu dekomprimieren.
+```bash
+docker run --rm ghcr.io/manuelkienlein/goarchive:latest version
 
-`archive delete <archive-id> --yes` entfernt genau ein geprüftes Archiv. Das
-Manifest wird zuerst entfernt, damit das Archiv während der anschließenden
-Artifact-Löschung nicht mehr als vollständig veröffentlicht ist.
+docker run --rm \
+  --user "$(id -u):$(id -g)" \
+  --volume "$PWD:/data" \
+  ghcr.io/manuelkienlein/goarchive:latest inspect stats .
+```
 
-`restore` validiert standardmäßig das vollständige Archiv, prüft alle
-Datei-Checksums beim Schreiben erneut und veröffentlicht Dateien atomar. Bereits
-vorhandene Dateien oder Symlinks werden nur mit `--overwrite` ersetzt. Symlinks
-aus dem Archiv werden erst nach allen regulären Dateien erstellt. Mit
-`--verify=false` kann die vollständige Vorprüfung übersprungen werden; die
-Checksums der tatsächlich restaurierten Dateien bleiben trotzdem verpflichtend.
-
-Der lokale Scanner zählt Dateien, Verzeichnisse und Symlinks, gruppiert Größen
-nach Endung und erkennt grundlegende Formate anhand ihres Inhalts. Mit
-`--checksums` werden SHA-256-Prüfsummen gelesen und mögliche Duplikate
-ausgewiesen. Überlappende Eingabepfade werden nur einmal gezählt; Symlinks werden
-nur mit `--follow-symlinks` verfolgt.
-
-`inventory create` katalogisiert reguläre Dateien rekursiv als CSV. Neben Pfad, Name,
-Größe und Änderungszeit enthält jede Zeile inhaltsbasierten Typ, Format und
-Medientyp, SHA-256 sowie die Anzahl identischer Kopien. Filter können Format,
-Dateiendung, Medientyp, Größe und Duplikatstatus kombinieren. Eine vorhandene
-Ausgabedatei wird nur mit `--force` ersetzt. `inventory compare` erzeugt aus
-zwei Inventaren eine zentrale, nach Änderungstyp filterbare CSV für neue,
-entfernte, geänderte und verschobene Dateien sowie Änderungen an
-Duplikatgruppen.
-
-`modernize scan` erkennt Legacy-Kandidaten anhand ihres Inhalts, untersucht
-Video-Codecs mit `ffprobe` und weist fehlende Backends oder Encoder aus. Die
-Profile `archive`, `compatible`, `balanced` und `compact` decken verlustfreies
-PNG/FLAC, FFV1, H.264, HEVC, AV1 sowie PDF/A-2b ab. `modernize run` kann einen vollständigen
-Zielbaum erzeugen, `_archive`-Kopien neben den Quellen schreiben oder nach
-`--yes` transaktional ersetzen. Jede Ausgabe wird vor dem Commit dekodiert
-beziehungsweise fachlich validiert; SHA-256, Parameter und Prüfungen landen im
-Provenance-Bericht. RTF → ODT/PDF und DOCX → PDF laufen als Pure-Go-Converter
-direkt im Binary. LibreOffice bleibt das optionale anwendungsnahe Backend für
-alte DOC/XLS/PPT-Dateien sowie ODF-, Tabellen- und Präsentationskonvertierungen.
-Office-Migrationen bleiben wegen Layout, Schriften, Formeln, Makros und
-eingebetteten Objekten als `review` markiert.
-
-`compatible` ist das Standardprofil: moderne H.264-Streams werden verlustfrei
-nach MP4 umverpackt, übrige Legacy-Videos größenorientiert nach H.264/AAC
-transkodiert. HEVC/AAC steht über `--profile balanced` bereit. Das bewusst große
-MKV/FFV1-Ziel gibt es weiterhin über `--profile archive`. PDF/A läuft direkt im CLI-Workflow mit integrierter
-Baseline-Prüfung; `--strict-pdfa` verlangt optional die formale veraPDF-Prüfung.
-H.264-, HEVC- und AV1-Videos sowie die WebP-Bilder von `compact` lassen sich mit
-`--compression-level 1..9` abstufen; Standard ist `5`. Profildefaults können
-gezielt mit `--video-codec` und `--video-container` überschrieben werden, etwa
-als Finder-freundliches `hevc` in `mp4` oder als `av1` in `mp4`.
-Wiederkehrende Vorgaben können als mehrere benannte Policies unter `modernize`
-in `.goarchive.yaml` liegen oder als streng versionierter Katalog über
-`--policy-file` geladen werden. `--policy` wählt beispielsweise zwischen
-`archive-master`, `mac-compatible` und `maximum-compression`. CLI-Flags haben
-Vorrang; eine explizite Policy-Datei ersetzt den persönlichen Config-Katalog.
-`modernize policy list` und `modernize policy show <name>` machen den aktiven
-Katalog und die aus dem Basisprofil geerbten Werte sichtbar.
-`modernize policy validate <datei>` prüft einen eigenständigen Katalog strikt,
-ohne dafür die lokale `.goarchive.yaml` laden zu müssen.
-Der Provenance-Bericht speichert Policy-Namen und effektiv verwendete Werte mit
-ab.
-
-Details zum Einstieg und zur Bedienung stehen in der
-[Dokumentation](docs/01.getting-started/01.introduction.md). Das Repository-Layout, Manifest-Schema,
-Sicherheitsentscheidungen und die Roadmap beschreibt die
-[Architekturdokumentation](docs/08.developers/02.architecture-and-modules.md).
-
-## Bauen und testen
+### Aus dem Quellcode
 
 ```bash
 go test ./...
-mkdir -p bin
-go build -o bin/goarchive .
+go build -o ./bin/goarchive .
+./bin/goarchive version
 ```
 
-Versionsinformationen lassen sich beim Build setzen:
+Details zu Prüfsummen, Shell-Completion, Containerbetrieb und optionalen
+Konvertern stehen in der [Installationsanleitung](docs/01.getting-started/02.installation.md).
+
+## Der typische Workflow
+
+```mermaid
+flowchart LR
+    A["Inspect"] --> B["Inventory"]
+    B --> C{"Legacy-Formate?"}
+    C -- "ja" --> D["Modernize"]
+    C -- "nein" --> E["Archive"]
+    D --> E
+    E --> F["Verify"]
+    F --> G["Test-Restore"]
+```
+
+| Aufgabe | Beispiel |
+| --- | --- |
+| Bestand überblicken | `goarchive inspect stats ./photos --checksums` |
+| Inhaltsformate erkennen | `goarchive inspect formats ./documents` |
+| CSV-Inventar erstellen | `goarchive inventory create ./data --output inventory.csv` |
+| Inventare vergleichen | `goarchive inventory compare old.csv new.csv --output changes.csv` |
+| Modernisierung planen | `goarchive modernize scan ./media --profile compatible` |
+| Kontrolliert konvertieren | `goarchive modernize run ./media --target ./modernized` |
+| Snapshot archivieren | `goarchive archive create ./photos ./documents --name 2026-08` |
+| Archiv vollständig prüfen | `goarchive archive verify <ARCHIVE-ID>` |
+| Sicher wiederherstellen | `goarchive restore <ARCHIVE-ID> --target ./restore-test` |
+
+Alle Befehle und Optionen sind in der
+[CLI-Referenz](docs/07.reference/01.cli-reference.md) dokumentiert.
+
+## Sicherheit ist kein nachträglicher Schritt
+
+GoArchive behandelt Integrität als Teil des Archivformats:
+
+- `manifest.json` wird erst veröffentlicht, wenn alle Artifacts vollständig
+  und validiert gespeichert sind.
+- ZIP-Parts erhalten eigene SHA-256-Prüfsummen; reguläre Dateien zusätzlich
+  Prüfsummen ihres Originalinhalts.
+- `archive verify` prüft Manifest, Part-Checksums, ZIP-Struktur, CRC und jede
+  enthaltene Datei.
+- Restore schreibt Dateien zunächst temporär, prüft sie und veröffentlicht sie
+  atomar. Vorhandene Ziele werden ohne `--overwrite` nicht ersetzt.
+- Leere Verzeichnisse und Symlinks bleiben erhalten; Symlinks werden beim
+  Archivieren standardmäßig nicht verfolgt.
+- Destruktive Befehle und der `modernize`-Modus `replace` verlangen eine
+  explizite Bestätigung.
+
+| Prüfung | Was wird gelesen? | Aussage |
+| --- | --- | --- |
+| `archive verify --artifacts-only` | Manifest und vollständige ZIP-Parts | Die gespeicherten Artifacts stimmen in Größe und SHA-256. |
+| `archive verify` | Zusätzlich alle dekomprimierten Einträge | ZIP/CRC sowie Größe und SHA-256 jeder Originaldatei stimmen. |
+| `restore` | Jeder tatsächlich wiederhergestellte Eintrag | Geschriebene Dateien werden immer geprüft, auch mit `--verify=false`. |
+
+Mehr dazu: [Konzepte und Sicherheit](docs/02.archiving/03.concepts-and-safety.md).
+
+## Dokumentation
+
+| Bereich | Einstieg |
+| --- | --- |
+| Erste Schritte | [Einführung](docs/01.getting-started/01.introduction.md) · [Installation](docs/01.getting-started/02.installation.md) · [Quickstart](docs/01.getting-started/03.quickstart.md) |
+| Archivierung | [Archive](docs/02.archiving/01.archiving.md) · [Repositorys und S3](docs/02.archiving/02.repositories.md) · [Sicherheitsmodell](docs/02.archiving/03.concepts-and-safety.md) |
+| Analyse und Inventar | [Analyse & Duplikate](docs/03.inventory/01.analysis-and-duplicates.md) · [Inventare](docs/03.inventory/02.inventories.md) |
+| Modernisierung | [Funktion & Profile](docs/04.modernize/01.function-and-profiles.md) · [Converter](docs/04.modernize/02.converters.md) · [Policies](docs/04.modernize/03.execution-and-policies.md) |
+| Betrieb | [Automatisierung](docs/05.automation/01.automation-and-workflows.md) · [Konfiguration](docs/06.configuration/01.configuration.md) · [Umgebungsvariablen](docs/06.configuration/02.environment-variables.md) |
+| Nachschlagen | [CLI-Referenz](docs/07.reference/01.cli-reference.md) · [Formate & Exit-Codes](docs/07.reference/02.formats-and-exit-codes.md) · [Troubleshooting](docs/09.help/02.troubleshooting.md) |
+| Entwicklung | [Entwicklungsumgebung](docs/08.developers/01.development.md) · [Architektur](docs/08.developers/02.architecture-and-modules.md) · [Prozessflüsse](docs/08.developers/03.process-flows.md) |
+
+## Konfiguration und Automation
+
+GoArchive sucht `.goarchive.yaml` im aktuellen Verzeichnis und im
+betriebsspezifischen Benutzer-Konfigurationsverzeichnis. Eine vollständige
+Vorlage liegt in [`.goarchive.example.yaml`](.goarchive.example.yaml). Die
+Priorität ist immer:
+
+```text
+Flags > Umgebungsvariablen > Konfigurationsdatei > Standardwerte
+```
+
+Für Skripte, Cronjobs und CI stehen unter anderem `--no-input`,
+`--no-progress`, `--no-color` und `--repository` bereit:
 
 ```bash
-mkdir -p bin
-go build -ldflags "-X GoArchive/cmd.Version=1.0.0 -X GoArchive/cmd.Commit=$(git rev-parse --short HEAD)" -o bin/goarchive .
+goarchive --no-input --no-progress \
+  --repository s3-cold \
+  archive create /data --name nightly
 ```
+
+S3-Zugangsdaten bleiben außerhalb der YAML-Datei und werden über die AWS
+Credential Chain geladen.
+
+## Entwicklung
+
+```bash
+go test ./...
+go vet ./...
+go build -o ./bin/goarchive .
+```
+
+Die Tests laufen in GitHub Actions auf Linux, macOS und Windows. Hinweise zu
+Projektstruktur, Erweiterungspunkten und dauerhaften Schemata enthält die
+[Entwicklungsdokumentation](docs/08.developers/01.development.md).
+
+## Maintainer
+
+| Name | Rolle | Kontakt |
+| --- | --- | --- |
+| Manuel Kienlein | Founder & Core Maintainer | [manuel.kienlein@ulinky.de](mailto:manuel.kienlein@ulinky.de) |
