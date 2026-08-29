@@ -8,8 +8,8 @@ import (
 	"sort"
 	"strings"
 
-	"GoArchive/internal/app"
-	"GoArchive/internal/progress"
+	"github.com/manuelkienlein/goarchive/internal/app"
+	"github.com/manuelkienlein/goarchive/internal/progress"
 )
 
 // Inventory builds a content-aware catalog of regular files. Checksums are

@@ -15,9 +15,9 @@ import (
 	"sort"
 	"strings"
 
-	"GoArchive/internal/app"
-	"GoArchive/internal/manifest"
-	"GoArchive/internal/progress"
+	"github.com/manuelkienlein/goarchive/internal/app"
+	"github.com/manuelkienlein/goarchive/internal/manifest"
+	"github.com/manuelkienlein/goarchive/internal/progress"
 )
 
 func (s *Service) Restore(ctx context.Context, request app.RestoreArchiveRequest) error {

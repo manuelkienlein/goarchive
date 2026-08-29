@@ -5,7 +5,7 @@ import (
 	"mime"
 	"strings"
 
-	"GoArchive/internal/inspection"
+	"github.com/manuelkienlein/goarchive/internal/inspection"
 )
 
 const (

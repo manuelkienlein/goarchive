@@ -26,7 +26,7 @@ RUN --mount=type=cache,target=/root/.cache/go-build \
       -tags=nodynamic \
       -trimpath \
       -buildvcs=false \
-      -ldflags="-s -w -X GoArchive/cmd.Version=${VERSION} -X GoArchive/cmd.Commit=${COMMIT} -X GoArchive/cmd.Date=${BUILD_DATE}" \
+      -ldflags="-s -w -X github.com/manuelkienlein/goarchive/cmd.Version=${VERSION} -X github.com/manuelkienlein/goarchive/cmd.Commit=${COMMIT} -X github.com/manuelkienlein/goarchive/cmd.Date=${BUILD_DATE}" \
       -o /out/goarchive . && \
     mkdir -p /runtime/data && \
     chown 65532:65532 /runtime/data

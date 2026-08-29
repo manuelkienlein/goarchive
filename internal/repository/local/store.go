@@ -14,7 +14,7 @@ import (
 	"sort"
 	"strings"
 
-	"GoArchive/internal/repository"
+	"github.com/manuelkienlein/goarchive/internal/repository"
 )
 
 var ErrObjectExists = repository.ErrObjectExists

@@ -5,7 +5,7 @@ import (
 	"sort"
 	"text/tabwriter"
 
-	"GoArchive/internal/app"
+	"github.com/manuelkienlein/goarchive/internal/app"
 
 	"github.com/spf13/cobra"
 )

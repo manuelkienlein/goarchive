@@ -11,8 +11,8 @@ import (
 	"path/filepath"
 	"strings"
 
-	"GoArchive/internal/app"
-	"GoArchive/internal/progress"
+	"github.com/manuelkienlein/goarchive/internal/app"
+	"github.com/manuelkienlein/goarchive/internal/progress"
 )
 
 type Service struct{}

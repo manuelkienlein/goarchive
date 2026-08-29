@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"GoArchive/internal/app"
-	internalprogress "GoArchive/internal/progress"
+	"github.com/manuelkienlein/goarchive/internal/app"
+	internalprogress "github.com/manuelkienlein/goarchive/internal/progress"
 
 	tea "charm.land/bubbletea/v2"
 )

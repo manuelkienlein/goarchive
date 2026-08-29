@@ -7,10 +7,10 @@ import (
 	"sort"
 	"strings"
 
-	"GoArchive/internal/app"
-	appconfig "GoArchive/internal/config"
-	"GoArchive/internal/manifest"
-	internalprogress "GoArchive/internal/progress"
+	"github.com/manuelkienlein/goarchive/internal/app"
+	appconfig "github.com/manuelkienlein/goarchive/internal/config"
+	"github.com/manuelkienlein/goarchive/internal/manifest"
+	internalprogress "github.com/manuelkienlein/goarchive/internal/progress"
 
 	"charm.land/huh/v2"
 	"github.com/spf13/cobra"

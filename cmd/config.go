@@ -3,7 +3,7 @@ package cmd
 import (
 	"fmt"
 
-	appconfig "GoArchive/internal/config"
+	appconfig "github.com/manuelkienlein/goarchive/internal/config"
 
 	"github.com/spf13/cobra"
 )

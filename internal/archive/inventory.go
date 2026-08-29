@@ -12,9 +12,9 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"GoArchive/internal/inspection"
-	"GoArchive/internal/manifest"
-	"GoArchive/internal/progress"
+	"github.com/manuelkienlein/goarchive/internal/inspection"
+	"github.com/manuelkienlein/goarchive/internal/manifest"
+	"github.com/manuelkienlein/goarchive/internal/progress"
 )
 
 type inventory struct {

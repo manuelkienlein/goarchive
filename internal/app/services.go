@@ -8,9 +8,9 @@ import (
 	"errors"
 	"time"
 
-	"GoArchive/internal/manifest"
-	"GoArchive/internal/progress"
-	"GoArchive/internal/repository"
+	"github.com/manuelkienlein/goarchive/internal/manifest"
+	"github.com/manuelkienlein/goarchive/internal/progress"
+	"github.com/manuelkienlein/goarchive/internal/repository"
 )
 
 var ErrNotImplemented = errors.New("feature is scaffolded but not implemented yet")

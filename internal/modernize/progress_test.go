@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"GoArchive/internal/progress"
+	"github.com/manuelkienlein/goarchive/internal/progress"
 )
 
 func TestFFmpegProgressReporterUsesMediaTimestamp(t *testing.T) {

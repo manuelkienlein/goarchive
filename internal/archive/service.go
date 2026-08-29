@@ -16,12 +16,12 @@ import (
 	"strings"
 	"time"
 
-	"GoArchive/internal/app"
-	"GoArchive/internal/manifest"
-	"GoArchive/internal/progress"
-	"GoArchive/internal/repository"
-	localrepo "GoArchive/internal/repository/local"
-	s3repo "GoArchive/internal/repository/s3"
+	"github.com/manuelkienlein/goarchive/internal/app"
+	"github.com/manuelkienlein/goarchive/internal/manifest"
+	"github.com/manuelkienlein/goarchive/internal/progress"
+	"github.com/manuelkienlein/goarchive/internal/repository"
+	localrepo "github.com/manuelkienlein/goarchive/internal/repository/local"
+	s3repo "github.com/manuelkienlein/goarchive/internal/repository/s3"
 )
 
 const maxManifestReadSize = 64 * 1024 * 1024

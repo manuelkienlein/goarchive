@@ -13,9 +13,9 @@ import (
 	"strings"
 	"time"
 
-	"GoArchive/internal/app"
-	"GoArchive/internal/progress"
-	"GoArchive/internal/repository"
+	"github.com/manuelkienlein/goarchive/internal/app"
+	"github.com/manuelkienlein/goarchive/internal/progress"
+	"github.com/manuelkienlein/goarchive/internal/repository"
 )
 
 const metadataKey = "repository.json"

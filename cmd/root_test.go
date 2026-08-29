@@ -10,9 +10,9 @@ import (
 	"testing"
 	"time"
 
-	"GoArchive/internal/app"
-	appconfig "GoArchive/internal/config"
-	"GoArchive/internal/manifest"
+	"github.com/manuelkienlein/goarchive/internal/app"
+	appconfig "github.com/manuelkienlein/goarchive/internal/config"
+	"github.com/manuelkienlein/goarchive/internal/manifest"
 
 	"golang.org/x/image/bmp"
 )

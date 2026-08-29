@@ -4,12 +4,12 @@ import (
 	"io"
 	"os"
 
-	"GoArchive/internal/app"
-	archiveservice "GoArchive/internal/archive"
-	appconfig "GoArchive/internal/config"
-	"GoArchive/internal/inspection"
-	"GoArchive/internal/modernize"
-	repomanager "GoArchive/internal/repository/manager"
+	"github.com/manuelkienlein/goarchive/internal/app"
+	archiveservice "github.com/manuelkienlein/goarchive/internal/archive"
+	appconfig "github.com/manuelkienlein/goarchive/internal/config"
+	"github.com/manuelkienlein/goarchive/internal/inspection"
+	"github.com/manuelkienlein/goarchive/internal/modernize"
+	repomanager "github.com/manuelkienlein/goarchive/internal/repository/manager"
 
 	"github.com/spf13/cobra"
 )

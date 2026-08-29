@@ -6,10 +6,10 @@ import (
 	"context"
 	"fmt"
 
-	"GoArchive/internal/app"
-	"GoArchive/internal/repository"
-	localrepo "GoArchive/internal/repository/local"
-	s3repo "GoArchive/internal/repository/s3"
+	"github.com/manuelkienlein/goarchive/internal/app"
+	"github.com/manuelkienlein/goarchive/internal/repository"
+	localrepo "github.com/manuelkienlein/goarchive/internal/repository/local"
+	s3repo "github.com/manuelkienlein/goarchive/internal/repository/s3"
 )
 
 type Service struct {

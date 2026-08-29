@@ -10,7 +10,7 @@ import (
 	"sync"
 	"time"
 
-	"GoArchive/internal/progress"
+	"github.com/manuelkienlein/goarchive/internal/progress"
 
 	progressbar "charm.land/bubbles/v2/progress"
 	"charm.land/bubbles/v2/spinner"

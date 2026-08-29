@@ -7,7 +7,7 @@ import (
 	"io"
 	"os"
 
-	"GoArchive/internal/inspection"
+	"github.com/manuelkienlein/goarchive/internal/inspection"
 
 	docx2pdf "github.com/bobyeoh/docx2pdf-go"
 	"github.com/go-odf/odf"

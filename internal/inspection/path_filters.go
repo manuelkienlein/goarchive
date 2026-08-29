@@ -9,7 +9,7 @@ import (
 	"sort"
 	"strings"
 
-	"GoArchive/internal/app"
+	"github.com/manuelkienlein/goarchive/internal/app"
 )
 
 type inventoryPathFilter struct {

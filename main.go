@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"os"
 
-	"GoArchive/cmd"
+	"github.com/manuelkienlein/goarchive/cmd"
 )
 
 func main() {

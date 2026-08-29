@@ -1,4 +1,4 @@
-module GoArchive
+module github.com/manuelkienlein/goarchive
 
 go 1.26.4
 

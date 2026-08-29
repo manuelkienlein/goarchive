@@ -8,7 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	repositorypkg "GoArchive/internal/repository"
+	repositorypkg "github.com/manuelkienlein/goarchive/internal/repository"
 
 	"github.com/spf13/pflag"
 	"github.com/spf13/viper"

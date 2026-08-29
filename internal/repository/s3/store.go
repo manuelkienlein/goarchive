@@ -18,8 +18,8 @@ import (
 	"strings"
 	"time"
 
-	"GoArchive/internal/progress"
-	"GoArchive/internal/repository"
+	"github.com/manuelkienlein/goarchive/internal/progress"
+	"github.com/manuelkienlein/goarchive/internal/repository"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	awsretry "github.com/aws/aws-sdk-go-v2/aws/retry"

@@ -8,8 +8,8 @@ import (
 	"path/filepath"
 	"testing"
 
-	"GoArchive/internal/app"
-	internalprogress "GoArchive/internal/progress"
+	"github.com/manuelkienlein/goarchive/internal/app"
+	internalprogress "github.com/manuelkienlein/goarchive/internal/progress"
 )
 
 func TestStatisticsCountsFilesExtensionsAndDuplicates(t *testing.T) {

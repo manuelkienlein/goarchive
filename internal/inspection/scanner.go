@@ -8,7 +8,7 @@ import (
 	"path/filepath"
 	"sort"
 
-	"GoArchive/internal/progress"
+	"github.com/manuelkienlein/goarchive/internal/progress"
 )
 
 type fileVisitor func(string, os.FileInfo) error

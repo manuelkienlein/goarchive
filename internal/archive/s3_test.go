@@ -15,9 +15,9 @@ import (
 	"testing"
 	"time"
 
-	"GoArchive/internal/app"
-	"GoArchive/internal/progress"
-	"GoArchive/internal/repository"
+	"github.com/manuelkienlein/goarchive/internal/app"
+	"github.com/manuelkienlein/goarchive/internal/progress"
+	"github.com/manuelkienlein/goarchive/internal/repository"
 )
 
 func TestArchiveLifecycleWithRemoteS3Store(t *testing.T) {

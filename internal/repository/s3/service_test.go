@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"GoArchive/internal/app"
-	"GoArchive/internal/repository"
+	"github.com/manuelkienlein/goarchive/internal/app"
+	"github.com/manuelkienlein/goarchive/internal/repository"
 )
 
 func TestServiceInitializeCheckAndDelete(t *testing.T) {

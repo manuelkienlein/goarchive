@@ -10,7 +10,7 @@ import (
 	"strconv"
 	"strings"
 
-	inventorycompare "GoArchive/internal/inventorycompare"
+	inventorycompare "github.com/manuelkienlein/goarchive/internal/inventorycompare"
 
 	"github.com/spf13/cobra"
 )

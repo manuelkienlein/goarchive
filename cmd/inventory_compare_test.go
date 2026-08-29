@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"GoArchive/internal/app"
+	"github.com/manuelkienlein/goarchive/internal/app"
 )
 
 func TestInventoryCompareCommandWritesCentralChangeCSV(t *testing.T) {

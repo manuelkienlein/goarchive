@@ -15,8 +15,8 @@ import (
 	"testing"
 	"time"
 
-	"GoArchive/internal/progress"
-	"GoArchive/internal/repository"
+	"github.com/manuelkienlein/goarchive/internal/progress"
+	"github.com/manuelkienlein/goarchive/internal/repository"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	awsv4 "github.com/aws/aws-sdk-go-v2/aws/signer/v4"

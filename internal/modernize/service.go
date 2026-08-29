@@ -12,9 +12,9 @@ import (
 	"strings"
 	"time"
 
-	"GoArchive/internal/app"
-	"GoArchive/internal/inspection"
-	"GoArchive/internal/progress"
+	"github.com/manuelkienlein/goarchive/internal/app"
+	"github.com/manuelkienlein/goarchive/internal/inspection"
+	"github.com/manuelkienlein/goarchive/internal/progress"
 )
 
 type Service struct {

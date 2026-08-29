@@ -11,7 +11,7 @@ import (
 	"strings"
 	"testing"
 
-	"GoArchive/internal/repository"
+	"github.com/manuelkienlein/goarchive/internal/repository"
 )
 
 func TestStorePutOpenAndList(t *testing.T) {

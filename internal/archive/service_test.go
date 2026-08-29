@@ -14,11 +14,11 @@ import (
 	"testing"
 	"time"
 
-	"GoArchive/internal/app"
-	"GoArchive/internal/manifest"
-	"GoArchive/internal/progress"
-	"GoArchive/internal/repository"
-	localrepo "GoArchive/internal/repository/local"
+	"github.com/manuelkienlein/goarchive/internal/app"
+	"github.com/manuelkienlein/goarchive/internal/manifest"
+	"github.com/manuelkienlein/goarchive/internal/progress"
+	"github.com/manuelkienlein/goarchive/internal/repository"
+	localrepo "github.com/manuelkienlein/goarchive/internal/repository/local"
 )
 
 func TestServiceCreateAndListLocalArchive(t *testing.T) {

@@ -9,10 +9,10 @@ import (
 	"testing"
 	"time"
 
-	"GoArchive/internal/app"
-	"GoArchive/internal/manifest"
-	"GoArchive/internal/progress"
-	"GoArchive/internal/repository"
+	"github.com/manuelkienlein/goarchive/internal/app"
+	"github.com/manuelkienlein/goarchive/internal/manifest"
+	"github.com/manuelkienlein/goarchive/internal/progress"
+	"github.com/manuelkienlein/goarchive/internal/repository"
 )
 
 func TestWritePartCompletesPackagingBeforeStoreReturns(t *testing.T) {
