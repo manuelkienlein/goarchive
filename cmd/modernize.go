@@ -63,12 +63,15 @@ func newModernizeScanCmd(service app.ModernizationService, currentConfig func() 
 			}
 			if _, err := fmt.Fprintf(
 				cmd.OutOrStdout(),
-				"policy: %s; profile: %s; compression: %d; video: %s/%s; rules: %d; exclusions: %d\nscanned: %d files, %s\ncandidates: %d files, %s\nready: %d\nunavailable: %d\ncurrent: %d\nunknown: %d\nexcluded: %d\n",
+				"policy: %s; profile: %s; compression: %d; video: %s/%s; encoding: %s; validation: %s; OS metadata: %s; rules: %d; exclusions: %d\nscanned: %d files, %s\ncandidates: %d files, %s\nready: %d\nunavailable: %d\ncurrent: %d\nunknown: %d\nexcluded: %d\nignored OS metadata: %d\n",
 				displayModernizePolicyName(plan.Policy.Name),
 				plan.Policy.Profile,
 				plan.Policy.CompressionLevel,
 				plan.Policy.VideoCodec,
 				plan.Policy.VideoContainer,
+				plan.Policy.EncodingSpeed,
+				plan.Policy.ValidationLevel,
+				strictMetadataLabel(plan.Policy.StrictOSMetadata),
 				len(plan.Policy.Rules),
 				len(plan.Policy.ExcludeFormats),
 				plan.ScannedFiles,
@@ -80,6 +83,7 @@ func newModernizeScanCmd(service app.ModernizationService, currentConfig func() 
 				plan.Current,
 				plan.Unknown,
 				plan.Excluded,
+				plan.IgnoredMetadata,
 			); err != nil {
 				return err
 			}
@@ -169,18 +173,29 @@ func newModernizeRunCmd(service app.ModernizationService, currentConfig func() a
 				return fmt.Errorf("run modernization: %w", err)
 			}
 			if result.Converted == 0 && result.Copied == 0 {
-				_, err = fmt.Fprintf(cmd.OutOrStdout(), "No executable modernization candidates found (skipped: %d).\n", result.Skipped)
+				_, err = fmt.Fprintf(
+					cmd.OutOrStdout(),
+					"No executable modernization candidates found (skipped: %d; %s).\n",
+					result.Skipped,
+					modernizeMetadataSummary(effective.StrictOSMetadata, result.IgnoredMetadata),
+				)
 				return err
 			}
 			_, err = fmt.Fprintf(
 				cmd.OutOrStdout(),
-				"Modernization completed: %d converted, %d copied unchanged, %d skipped.\nInput: %s; output: %s; delta: %s.\nProvenance: %s\n",
+				"Modernization completed: %d converted, %d copied unchanged, %d skipped; %s.\nInput: %s; output: %s; delta: %s.\nTiming: total %s; scan %s; staging %s; verify %s; publish %s.\nProvenance: %s\n",
 				result.Converted,
 				result.Copied,
 				result.Skipped,
+				modernizeMetadataSummary(effective.StrictOSMetadata, result.IgnoredMetadata),
 				humanBytes(result.InputBytes),
 				humanBytes(result.OutputBytes),
 				signedHumanBytes(result.BytesDelta),
+				compactDuration(result.Timings.Total),
+				compactDuration(result.Timings.Scan),
+				compactDuration(result.Timings.Stage),
+				compactDuration(result.Timings.Verify),
+				compactDuration(result.Timings.Publish),
 				result.ProvenancePath,
 			)
 			return err
@@ -192,6 +207,7 @@ func newModernizeRunCmd(service app.ModernizationService, currentConfig func() a
 	command.Flags().StringVar(&request.Suffix, "suffix", "_archive", "filename suffix used by suffix mode")
 	command.Flags().StringVar(&request.ReportPath, "report", "", "path for the JSON provenance report")
 	command.Flags().BoolVar(&request.Confirmed, "yes", false, "confirm removal of originals in replace mode")
+	command.Flags().IntVar(&request.Jobs, "jobs", 1, "number of files processed concurrently")
 	return command
 }
 
@@ -206,7 +222,24 @@ func addModernizeAnalysisFlags(command *cobra.Command, request *app.ModernizeReq
 	command.Flags().IntVar(&request.CompressionLevel, "compression-level", 0, "lossy image/video compression level 1-9 (default 5; higher is smaller and more lossy)")
 	command.Flags().StringVar(&request.VideoCodec, "video-codec", "", "override video codec: h264, hevc, av1, or ffv1")
 	command.Flags().StringVar(&request.VideoContainer, "video-container", "", "override video container: mp4, webm, or mkv")
+	command.Flags().StringVar(&request.EncodingSpeed, "encoding-speed", "balanced", "video encoding speed: fast, balanced, or slow")
+	command.Flags().StringVar(&request.ValidationLevel, "validation", "full", "media validation: full or standard")
 	command.Flags().BoolVar(&request.FollowSymlinks, "follow-symlinks", false, "follow symbolic links")
+	command.Flags().BoolVar(&request.StrictOSMetadata, "strict-os-metadata", false, "include operating-system metadata such as .DS_Store and Thumbs.db")
+}
+
+func strictMetadataLabel(strict bool) string {
+	if strict {
+		return "include"
+	}
+	return "ignore"
+}
+
+func modernizeMetadataSummary(strict bool, ignored int64) string {
+	if strict {
+		return "OS metadata included when present"
+	}
+	return fmt.Sprintf("%d OS metadata entries ignored", ignored)
 }
 
 func resolveModernizeRequest(

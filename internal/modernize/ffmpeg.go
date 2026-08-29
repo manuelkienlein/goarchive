@@ -9,6 +9,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 )
 
 type ffmpegPreset string
@@ -31,14 +32,19 @@ type ffmpegConverter struct {
 	runner      commandRunner
 	preset      ffmpegPreset
 	compression compressionSettings
+	validation  string
 }
 
 func newFFmpegConverter(runner commandRunner, preset ffmpegPreset) converter {
-	return newFFmpegConverterWithCompression(runner, preset, compressionForLevel(defaultCompressionLevel))
+	return newFFmpegConverterWithOptions(runner, preset, compressionForLevel(defaultCompressionLevel), ValidationFull)
 }
 
 func newFFmpegConverterWithCompression(runner commandRunner, preset ffmpegPreset, compression compressionSettings) converter {
-	return ffmpegConverter{runner: runner, preset: preset, compression: compression}
+	return newFFmpegConverterWithOptions(runner, preset, compression, ValidationFull)
+}
+
+func newFFmpegConverterWithOptions(runner commandRunner, preset ffmpegPreset, compression compressionSettings, validation string) converter {
+	return ffmpegConverter{runner: runner, preset: preset, compression: compression, validation: validation}
 }
 
 func (value ffmpegConverter) Name() string    { return "ffmpeg-" + string(value.preset) }
@@ -86,7 +92,8 @@ func (value ffmpegConverter) Parameters() map[string]string {
 			"pixel_format":      "yuv420p", "profile": "high",
 			"crf": strconv.Itoa(value.compression.H264CRF), "preset": value.compression.H26xPreset,
 			"audio_codec": "aac", "audio_bitrate": "160k",
-			"size_policy": "smaller-than-source", "lossy": "true",
+			"encoding_speed": value.compression.EncodingSpeed,
+			"validation":     value.validation, "size_policy": "smaller-than-source", "lossy": "true",
 		}
 	case ffmpegMP4HEVC:
 		return map[string]string{
@@ -95,7 +102,8 @@ func (value ffmpegConverter) Parameters() map[string]string {
 			"pixel_format":      "yuv420p",
 			"crf":               strconv.Itoa(value.compression.HEVCCRF), "preset": value.compression.H26xPreset,
 			"audio_codec": "aac", "audio_bitrate": "160k", "video_tag": "hvc1",
-			"size_policy": "smaller-than-source", "lossy": "true",
+			"encoding_speed": value.compression.EncodingSpeed,
+			"validation":     value.validation, "size_policy": "smaller-than-source", "lossy": "true",
 		}
 	case ffmpegMP4AV1, ffmpegWebMAV1:
 		container := "webm"
@@ -115,7 +123,8 @@ func (value ffmpegConverter) Parameters() map[string]string {
 			"crf":               strconv.Itoa(value.compression.AV1CRF),
 			"preset":            strconv.Itoa(value.compression.AV1Preset),
 			"audio_codec":       audioCodec, "audio_bitrate": audioBitrate,
-			"size_policy": "smaller-than-source", "lossy": "true",
+			"encoding_speed": value.compression.EncodingSpeed,
+			"validation":     value.validation, "size_policy": "smaller-than-source", "lossy": "true",
 		}
 		if videoTag != "" {
 			parameters["video_tag"] = videoTag
@@ -127,7 +136,11 @@ func (value ffmpegConverter) Parameters() map[string]string {
 }
 
 func (value ffmpegConverter) ValidationSteps() []string {
-	return []string{"ffprobe-structure", "expected-codecs-and-tags", "full-decode"}
+	steps := []string{"ffprobe-structure", "expected-codecs-and-tags"}
+	if value.validation == ValidationFull {
+		steps = append(steps, "full-decode")
+	}
+	return steps
 }
 
 func (value ffmpegConverter) Availability(ctx context.Context) converterAvailability {
@@ -181,10 +194,21 @@ func (value ffmpegConverter) requiredEncoders() []string {
 }
 
 func (value ffmpegConverter) Convert(ctx context.Context, source, destination string) error {
+	return value.ConvertWithProgress(ctx, source, destination, nil)
+}
+
+func (value ffmpegConverter) ConvertWithProgress(ctx context.Context, source, destination string, report converterProgressFunc) error {
 	if err := os.Remove(destination); err != nil && !os.IsNotExist(err) {
 		return fmt.Errorf("prepare FFmpeg destination: %w", err)
 	}
-	arguments := []string{"-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-i", source}
+	arguments := []string{"-hide_banner", "-loglevel", "error", "-nostdin", "-y"}
+	duration := time.Duration(0)
+	streaming, canStream := value.runner.(streamingCommandRunner)
+	if report != nil && canStream {
+		duration, _ = probeMediaDuration(ctx, value.runner, source)
+		arguments = append(arguments, "-progress", "pipe:1", "-nostats")
+	}
+	arguments = append(arguments, "-i", source)
 	switch value.preset {
 	case ffmpegImagePNG:
 		arguments = append(arguments, "-map", "0:v:0", "-frames:v", "1", "-c:v", "png")
@@ -227,8 +251,17 @@ func (value ffmpegConverter) Convert(ctx context.Context, source, destination st
 		return fmt.Errorf("unsupported FFmpeg preset %q", value.preset)
 	}
 	arguments = append(arguments, destination)
-	if _, err := value.runner.Run(ctx, "ffmpeg", arguments...); err != nil {
+	var err error
+	if report != nil && canStream {
+		_, err = streaming.RunStreaming(ctx, "ffmpeg", arguments, ffmpegProgressReporter(duration, report))
+	} else {
+		_, err = value.runner.Run(ctx, "ffmpeg", arguments...)
+	}
+	if err != nil {
 		return fmt.Errorf("transcode with %s: %w", value.preset, err)
+	}
+	if report != nil {
+		report(1)
 	}
 	return nil
 }
@@ -242,6 +275,10 @@ type ffprobeDocument struct {
 }
 
 func (value ffmpegConverter) Validate(ctx context.Context, source, destination string) error {
+	return value.ValidateWithProgress(ctx, source, destination, nil)
+}
+
+func (value ffmpegConverter) ValidateWithProgress(ctx context.Context, source, destination string, report converterProgressFunc) error {
 	output, err := value.runner.Run(ctx, "ffprobe", "-v", "error", "-show_entries", "stream=codec_type,codec_name,codec_tag_string", "-of", "json", destination)
 	if err != nil {
 		return fmt.Errorf("probe converted media: %w", err)
@@ -265,8 +302,23 @@ func (value ffmpegConverter) Validate(ctx context.Context, source, destination s
 	if wantTag := value.expectedVideoTag(); wantTag != "" && !containsString(tags["video"], wantTag) {
 		return fmt.Errorf("media validation: expected video tag %s, found %s", wantTag, strings.Join(tags["video"], ","))
 	}
-	if _, err := value.runner.Run(ctx, "ffmpeg", "-hide_banner", "-loglevel", "error", "-xerror", "-nostdin", "-i", destination, "-map", "0", "-f", "null", "-"); err != nil {
-		return fmt.Errorf("full decode validation: %w", err)
+	if value.validation == ValidationFull {
+		arguments := []string{"-hide_banner", "-loglevel", "error", "-xerror", "-nostdin"}
+		duration := time.Duration(0)
+		streaming, canStream := value.runner.(streamingCommandRunner)
+		if report != nil && canStream {
+			duration, _ = probeMediaDuration(ctx, value.runner, destination)
+			arguments = append(arguments, "-progress", "pipe:1", "-nostats")
+		}
+		arguments = append(arguments, "-i", destination, "-map", "0", "-f", "null", "-")
+		if report != nil && canStream {
+			_, err = streaming.RunStreaming(ctx, "ffmpeg", arguments, ffmpegProgressReporter(duration, report))
+		} else {
+			_, err = value.runner.Run(ctx, "ffmpeg", arguments...)
+		}
+		if err != nil {
+			return fmt.Errorf("full decode validation: %w", err)
+		}
 	}
 	if value.requiresSmallerOutput() {
 		sourceInfo, sourceErr := os.Stat(source)
@@ -281,7 +333,54 @@ func (value ffmpegConverter) Validate(ctx context.Context, source, destination s
 			)
 		}
 	}
+	if report != nil {
+		report(1)
+	}
 	return nil
+}
+
+func probeMediaDuration(ctx context.Context, runner commandRunner, path string) (time.Duration, bool) {
+	output, err := runner.Run(
+		ctx,
+		"ffprobe",
+		"-v", "error",
+		"-show_entries", "format=duration",
+		"-of", "default=noprint_wrappers=1:nokey=1",
+		path,
+	)
+	if err != nil {
+		return 0, false
+	}
+	seconds, err := strconv.ParseFloat(strings.TrimSpace(string(output)), 64)
+	if err != nil || seconds <= 0 {
+		return 0, false
+	}
+	return time.Duration(seconds * float64(time.Second)), true
+}
+
+func ffmpegProgressReporter(duration time.Duration, report converterProgressFunc) func(string) {
+	return func(line string) {
+		key, value, found := strings.Cut(strings.TrimSpace(line), "=")
+		if !found {
+			return
+		}
+		if key == "progress" && value == "end" {
+			report(1)
+			return
+		}
+		if key != "out_time_us" || duration <= 0 {
+			return
+		}
+		microseconds, err := strconv.ParseInt(value, 10, 64)
+		if err != nil || microseconds < 0 {
+			return
+		}
+		fraction := float64(time.Duration(microseconds)*time.Microsecond) / float64(duration)
+		if fraction > 1 {
+			fraction = 1
+		}
+		report(fraction)
+	}
 }
 
 func (value ffmpegConverter) expectedVideoTag() string {

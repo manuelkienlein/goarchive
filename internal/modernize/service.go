@@ -73,6 +73,15 @@ func (service *Service) scan(ctx context.Context, request app.ModernizeRequest) 
 	if err != nil {
 		return scanResult{}, err
 	}
+	encodingSpeed, err := normalizeEncodingSpeed(request.EncodingSpeed)
+	if err != nil {
+		return scanResult{}, err
+	}
+	compression = applyEncodingSpeed(compression, encodingSpeed)
+	validationLevel, err := normalizeValidationLevel(request.ValidationLevel)
+	if err != nil {
+		return scanResult{}, err
+	}
 	video, err := resolveVideoOptions(
 		profile,
 		request.VideoCodec,
@@ -94,7 +103,7 @@ func (service *Service) scan(ctx context.Context, request app.ModernizeRequest) 
 	if err != nil {
 		return scanResult{}, fmt.Errorf("resolve PDF/A ICC profile: %w", err)
 	}
-	registry := defaultConverters(service.runner, pdfICCProfile, request.StrictPDFA, compression)
+	registry := defaultConverters(service.runner, pdfICCProfile, request.StrictPDFA, compression, validationLevel)
 	availabilityCache := make(map[string]converterAvailability)
 	result := scanResult{
 		profile:             profile,
@@ -106,13 +115,23 @@ func (service *Service) scan(ctx context.Context, request app.ModernizeRequest) 
 		CompressionLevel: compression.Level,
 		VideoCodec:       video.codec,
 		VideoContainer:   video.container,
+		EncodingSpeed:    encodingSpeed,
+		ValidationLevel:  validationLevel,
+		StrictOSMetadata: request.StrictOSMetadata,
 		Rules:            cloneRules(overrides),
 		ExcludeFormats:   excludedFormats,
 		PDFAICCProfile:   pdfICCProfile,
 		StrictPDFA:       request.StrictPDFA,
 	}
 	detectTracker := progress.NewTracker(request.Progress, progress.PhaseDetect, "format and codec analysis", 0)
-	walked, err := inspection.WalkFilesWithProgress(ctx, request.Paths, request.FollowSymlinks, request.Progress, func(path string, info os.FileInfo) error {
+	skip := func(path string, info os.FileInfo) (bool, error) {
+		if request.StrictOSMetadata || !inspection.IsOSMetadata(path, info) {
+			return false, nil
+		}
+		result.plan.IgnoredMetadata++
+		return true, nil
+	}
+	walked, err := inspection.WalkFilesWithProgressFiltered(ctx, request.Paths, request.FollowSymlinks, request.Progress, skip, func(path string, info os.FileInfo) error {
 		result.plan.ScannedFiles++
 		result.plan.ScannedBytes += info.Size()
 		detectTracker.SetDetail(path)

@@ -13,6 +13,8 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync"
+	"time"
 
 	"GoArchive/internal/app"
 	"GoArchive/internal/progress"
@@ -35,7 +37,37 @@ type modernizationOperation struct {
 	targetFormat string
 	converter    converter
 	stagePath    string
+	stageTarget  string
+	stageRoot    string
 	entry        provenanceEntry
+}
+
+type directoryTransaction struct {
+	stageRoot     string
+	targetRoot    string
+	targetExisted bool
+	targetMode    fs.FileMode
+	published     bool
+}
+
+type weightedProgress struct {
+	mu              sync.Mutex
+	reporter        progress.Reporter
+	phase           progress.Phase
+	object          string
+	totals          []int64
+	current         []int64
+	tracker         *progress.Tracker
+	aggregate       *progress.Tracker
+	aggregateWeight float64
+	enabled         bool
+}
+
+type fileProgress struct {
+	reporter  progress.Reporter
+	object    string
+	lastStage string
+	last      time.Time
 }
 
 type replacement struct {
@@ -47,8 +79,8 @@ type replacement struct {
 
 type provenancePublisher func(context.Context, string, provenanceManifest) error
 
-func (service *Service) Execute(ctx context.Context, request app.ModernizeRequest) (app.ModernizeResult, error) {
-	result := app.ModernizeResult{}
+func (service *Service) Execute(ctx context.Context, request app.ModernizeRequest) (result app.ModernizeResult, err error) {
+	startedAt := time.Now()
 	if service.now == nil {
 		return result, errors.New("modernization clock is not configured")
 	}
@@ -71,11 +103,27 @@ func (service *Service) Execute(ctx context.Context, request app.ModernizeReques
 	if len(request.Paths) == 0 {
 		return result, errors.New("at least one source path is required")
 	}
+	jobs, err := normalizeModernizeJobs(request.Jobs)
+	if err != nil {
+		return result, err
+	}
+	if mode == ModeDirectory {
+		targetRoot, err := resolveTargetRoot(request.TargetDir)
+		if err != nil {
+			return result, err
+		}
+		if err := inspectDirectoryTarget(targetRoot); err != nil {
+			return result, err
+		}
+	}
 
+	scanStartedAt := time.Now()
 	analysis, err := service.scan(ctx, request)
 	if err != nil {
 		return result, err
 	}
+	result.Timings.Scan = time.Since(scanStartedAt)
+	result.IgnoredMetadata = analysis.plan.IgnoredMetadata
 	for _, item := range analysis.files {
 		if item.converter != nil && !item.availability.Available {
 			return result, fmt.Errorf(
@@ -106,34 +154,63 @@ func (service *Service) Execute(ctx context.Context, request app.ModernizeReques
 	if err := preflightOutputs(mode, targetRoot, reportPath, operations); err != nil {
 		return result, err
 	}
-
-	var totalBytes int64
-	for _, operation := range operations {
-		totalBytes += operation.info.Size()
+	var directory *directoryTransaction
+	if mode == ModeDirectory {
+		directory, err = prepareDirectoryTransaction(targetRoot, operations)
+		if err != nil {
+			return result, err
+		}
+		defer func() {
+			if cleanupErr := directory.cleanup(); cleanupErr != nil {
+				result = app.ModernizeResult{}
+				err = errors.Join(err, fmt.Errorf("clean directory modernization staging: %w", cleanupErr))
+			}
+		}()
 	}
-	tracker := progress.NewTracker(request.Progress, progress.PhaseConvert, "modernization staging", totalBytes)
-	staged := make([]*modernizationOperation, 0, len(operations))
+	reportExecutionPlan(
+		request.Progress,
+		mode,
+		jobs,
+		operations,
+		analysis.plan.Policy.StrictOSMetadata,
+		analysis.plan.IgnoredMetadata,
+	)
+
+	stageStartedAt := time.Now()
+	var stagingProgress *progress.Tracker
+	stagingBytes := modernizationInputBytes(operations)
+	if request.Progress != nil {
+		stagingProgress = progress.NewTracker(request.Progress, progress.PhaseModernize, "all files", stagingBytes)
+		stagingProgress.SetDetailImmediate(fmt.Sprintf("%d active jobs", min(jobs, len(operations))))
+	}
+	convertProgress := newWeightedProgress(nil, progress.PhaseConvert, "modernization staging", operations, stagingProgress)
+	validateProgress := newWeightedProgress(nil, progress.PhaseValidate, "converted outputs", operations, stagingProgress)
 	defer func() {
-		for _, operation := range staged {
+		if directory != nil {
+			return
+		}
+		for index := range operations {
+			operation := &operations[index]
 			if operation.stagePath != "" {
 				_ = os.Remove(operation.stagePath)
 			}
 		}
 	}()
-	for index := range operations {
-		operation := &operations[index]
-		entry, err := stageOperation(ctx, operation, tracker)
-		if err != nil {
-			return app.ModernizeResult{}, fmt.Errorf("%s %q: %w", operation.operation, operation.sourcePath, err)
-		}
-		operation.entry = entry
-		staged = append(staged, operation)
-		tracker.Add(operation.info.Size())
-	}
-	tracker.Done()
-	if err := verifyStagedSources(ctx, operations); err != nil {
+	if err := stageOperations(ctx, operations, jobs, convertProgress, validateProgress, request.Progress); err != nil {
 		return app.ModernizeResult{}, err
 	}
+	convertProgress.Done()
+	validateProgress.Done()
+	if stagingProgress != nil {
+		stagingProgress.Set(stagingBytes)
+		stagingProgress.Done()
+	}
+	result.Timings.Stage = time.Since(stageStartedAt)
+	verifyStartedAt := time.Now()
+	if err := verifyStagedSources(ctx, operations, request.Progress); err != nil {
+		return app.ModernizeResult{}, err
+	}
+	result.Timings.Verify = time.Since(verifyStartedAt)
 
 	manifest := provenanceManifest{
 		SchemaVersion: provenanceSchemaVersion,
@@ -169,15 +246,26 @@ func (service *Service) Execute(ctx context.Context, request app.ModernizeReques
 	}
 	manifest.Statistics.Skipped = analysis.plan.ScannedFiles - manifest.Statistics.Converted - manifest.Statistics.Copied
 
-	publishTracker := progress.NewTracker(request.Progress, progress.PhasePublish, "validated outputs", int64(len(operations)+1))
+	publishStartedAt := time.Now()
+	publishTotal := int64(len(operations) + 1)
+	if mode == ModeDirectory {
+		publishTotal = 2
+	}
+	publishTracker := progress.NewTracker(request.Progress, progress.PhasePublish, "validated outputs", publishTotal)
 	if mode == ModeReplace {
 		if err := commitReplacements(ctx, reportPath, manifest, operations, publishTracker, service.publisher); err != nil {
 			return app.ModernizeResult{}, err
 		}
+	} else if mode == ModeDirectory {
+		if err := commitDirectory(ctx, reportPath, manifest, directory, publishTracker, service.publisher); err != nil {
+			return app.ModernizeResult{}, err
+		}
+		directory.published = true
 	} else if err := commitCopies(ctx, reportPath, manifest, operations, publishTracker, service.publisher); err != nil {
 		return app.ModernizeResult{}, err
 	}
 	publishTracker.Done()
+	result.Timings.Publish = time.Since(publishStartedAt)
 
 	result.Converted = manifest.Statistics.Converted
 	result.Copied = manifest.Statistics.Copied
@@ -186,6 +274,7 @@ func (service *Service) Execute(ctx context.Context, request app.ModernizeReques
 	result.OutputBytes = manifest.Statistics.OutputBytes
 	result.BytesDelta = result.OutputBytes - result.InputBytes
 	result.ProvenancePath = reportPath
+	result.Timings.Total = time.Since(startedAt)
 	return result, nil
 }
 
@@ -316,22 +405,11 @@ func (service *Service) resolveReportPath(request app.ModernizeRequest, mode, ta
 
 func preflightOutputs(mode, targetRoot, reportPath string, operations []modernizationOperation) error {
 	if mode == ModeDirectory {
-		if info, err := os.Lstat(targetRoot); err == nil {
-			if info.Mode()&os.ModeSymlink != 0 || !info.IsDir() {
-				return fmt.Errorf("modernization target %q is not a real directory", targetRoot)
-			}
-			entries, err := os.ReadDir(targetRoot)
-			if err != nil {
-				return fmt.Errorf("read modernization target %q: %w", targetRoot, err)
-			}
-			if len(entries) != 0 {
-				return fmt.Errorf("modernization target %q must be empty", targetRoot)
-			}
-		} else if !errors.Is(err, os.ErrNotExist) {
-			return fmt.Errorf("inspect modernization target %q: %w", targetRoot, err)
+		if err := inspectDirectoryTarget(targetRoot); err != nil {
+			return err
 		}
-		if err := os.MkdirAll(targetRoot, 0o750); err != nil {
-			return fmt.Errorf("create modernization target %q: %w", targetRoot, err)
+		if err := os.MkdirAll(filepath.Dir(targetRoot), 0o750); err != nil {
+			return fmt.Errorf("create modernization target parent %q: %w", filepath.Dir(targetRoot), err)
 		}
 	}
 
@@ -361,14 +439,308 @@ func preflightOutputs(mode, targetRoot, reportPath string, operations []moderniz
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return fmt.Errorf("inspect provenance target %q: %w", reportPath, err)
 	}
-	if err := os.MkdirAll(filepath.Dir(reportPath), 0o750); err != nil {
-		return fmt.Errorf("create provenance directory: %w", err)
+	reportInsideDirectoryTarget := mode == ModeDirectory && pathContains(targetRoot, reportPath)
+	if !reportInsideDirectoryTarget {
+		if err := os.MkdirAll(filepath.Dir(reportPath), 0o750); err != nil {
+			return fmt.Errorf("create provenance directory: %w", err)
+		}
 	}
 	return nil
 }
 
-func stageOperation(ctx context.Context, operation *modernizationOperation, tracker *progress.Tracker) (provenanceEntry, error) {
-	tracker.SetDetailImmediate("hashing source: " + operation.sourcePath)
+func inspectDirectoryTarget(targetRoot string) error {
+	info, err := os.Lstat(targetRoot)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("inspect modernization target %q: %w", targetRoot, err)
+	}
+	if info.Mode()&os.ModeSymlink != 0 || !info.IsDir() {
+		return fmt.Errorf("modernization target %q is not a real directory", targetRoot)
+	}
+	entries, err := os.ReadDir(targetRoot)
+	if err != nil {
+		return fmt.Errorf("read modernization target %q: %w", targetRoot, err)
+	}
+	if len(entries) != 0 {
+		return fmt.Errorf("modernization target %q must be empty", targetRoot)
+	}
+	return nil
+}
+
+func prepareDirectoryTransaction(targetRoot string, operations []modernizationOperation) (*directoryTransaction, error) {
+	transaction := &directoryTransaction{targetRoot: targetRoot, targetMode: 0o750}
+	if info, err := os.Lstat(targetRoot); err == nil {
+		transaction.targetExisted = true
+		transaction.targetMode = info.Mode().Perm()
+		entries, readErr := os.ReadDir(targetRoot)
+		if readErr != nil {
+			return nil, fmt.Errorf("read modernization target %q before staging: %w", targetRoot, readErr)
+		}
+		if len(entries) != 0 {
+			return nil, fmt.Errorf("modernization target %q changed after preflight and must be empty", targetRoot)
+		}
+		if err := os.Remove(targetRoot); err != nil {
+			return nil, fmt.Errorf("reserve empty modernization target %q: %w", targetRoot, err)
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return nil, fmt.Errorf("inspect modernization target %q before staging: %w", targetRoot, err)
+	}
+	prefix := ".goarchive-modernize-" + filepath.Base(targetRoot) + "-"
+	stageRoot, err := os.MkdirTemp(filepath.Dir(targetRoot), prefix)
+	if err != nil {
+		if transaction.targetExisted {
+			if restoreErr := os.Mkdir(targetRoot, transaction.targetMode); restoreErr != nil {
+				return nil, errors.Join(
+					fmt.Errorf("create directory modernization staging area: %w", err),
+					fmt.Errorf("restore empty modernization target %q: %w", targetRoot, restoreErr),
+				)
+			}
+		}
+		return nil, fmt.Errorf("create directory modernization staging area: %w", err)
+	}
+	transaction.stageRoot = stageRoot
+	if err := os.Chmod(stageRoot, transaction.targetMode); err != nil {
+		return nil, errors.Join(fmt.Errorf("set modernization staging mode: %w", err), transaction.cleanup())
+	}
+	for index := range operations {
+		operation := &operations[index]
+		relative, err := filepath.Rel(targetRoot, operation.targetPath)
+		if err != nil || relative == ".." || strings.HasPrefix(relative, ".."+string(filepath.Separator)) || filepath.IsAbs(relative) {
+			return nil, errors.Join(
+				fmt.Errorf("modernization target %q escapes root %q", operation.targetPath, targetRoot),
+				transaction.cleanup(),
+			)
+		}
+		operation.stageRoot = stageRoot
+		operation.stageTarget = filepath.Join(stageRoot, relative)
+	}
+	return transaction, nil
+}
+
+func (transaction *directoryTransaction) cleanup() error {
+	if transaction == nil || transaction.published {
+		return nil
+	}
+	var cleanupErrors []error
+	if transaction.stageRoot != "" {
+		if err := os.RemoveAll(transaction.stageRoot); err != nil {
+			cleanupErrors = append(cleanupErrors, fmt.Errorf("remove staging tree %q: %w", transaction.stageRoot, err))
+		}
+	}
+	if transaction.targetExisted {
+		if _, err := os.Lstat(transaction.targetRoot); errors.Is(err, os.ErrNotExist) {
+			if err := os.Mkdir(transaction.targetRoot, transaction.targetMode); err != nil {
+				cleanupErrors = append(cleanupErrors, fmt.Errorf("restore empty target %q: %w", transaction.targetRoot, err))
+			}
+		} else if err != nil {
+			cleanupErrors = append(cleanupErrors, fmt.Errorf("inspect target %q during cleanup: %w", transaction.targetRoot, err))
+		}
+	}
+	return errors.Join(cleanupErrors...)
+}
+
+func normalizeModernizeJobs(value int) (int, error) {
+	if value == 0 {
+		return 1, nil
+	}
+	if value < 1 || value > 64 {
+		return 0, fmt.Errorf("modernization jobs must be between 1 and 64")
+	}
+	return value, nil
+}
+
+func reportExecutionPlan(
+	reporter progress.Reporter,
+	mode string,
+	jobs int,
+	operations []modernizationOperation,
+	strictOSMetadata bool,
+	ignoredMetadata int64,
+) {
+	if reporter == nil {
+		return
+	}
+	var converted, copied int
+	for _, operation := range operations {
+		if operation.operation == "convert" {
+			converted++
+		} else {
+			copied++
+		}
+	}
+	workers := min(jobs, len(operations))
+	publish := mode + " publish"
+	if mode == ModeDirectory {
+		publish = "atomic directory publish"
+	}
+	detail := fmt.Sprintf("%d convert, %d copy, %d jobs, %s", converted, copied, workers, publish)
+	if strictOSMetadata {
+		detail += ", OS metadata included"
+	} else if ignoredMetadata > 0 {
+		detail += fmt.Sprintf(", %d metadata ignored", ignoredMetadata)
+	}
+	reporter.Report(progress.Event{
+		Phase: progress.PhasePrepare, Object: "execution plan", Detail: detail,
+		Current: int64(len(operations)), Total: int64(len(operations)), Done: true,
+	})
+}
+
+func modernizationInputBytes(operations []modernizationOperation) int64 {
+	var total int64
+	for _, operation := range operations {
+		total += operation.info.Size()
+	}
+	return total
+}
+
+func newWeightedProgress(
+	reporter progress.Reporter,
+	phase progress.Phase,
+	object string,
+	operations []modernizationOperation,
+	aggregates ...*progress.Tracker,
+) *weightedProgress {
+	value := &weightedProgress{
+		reporter:        reporter,
+		phase:           phase,
+		object:          object,
+		totals:          make([]int64, len(operations)),
+		current:         make([]int64, len(operations)),
+		aggregateWeight: 0.5,
+		enabled:         reporter != nil,
+	}
+	if len(aggregates) > 0 && aggregates[0] != nil {
+		value.aggregate = aggregates[0]
+		value.enabled = true
+	}
+	for index := range operations {
+		value.totals[index] = operations[index].info.Size()
+	}
+	return value
+}
+
+func (value *weightedProgress) ensureTrackerLocked() *progress.Tracker {
+	if value.tracker == nil {
+		var total int64
+		for _, size := range value.totals {
+			total += size
+		}
+		value.tracker = progress.NewTracker(value.reporter, value.phase, value.object, total)
+	}
+	return value.tracker
+}
+
+func (value *weightedProgress) Enabled() bool {
+	return value != nil && value.enabled
+}
+
+func (value *weightedProgress) SetDetail(detail string) {
+	value.mu.Lock()
+	tracker := value.ensureTrackerLocked()
+	value.mu.Unlock()
+	tracker.SetDetailImmediate(detail)
+}
+
+func (value *weightedProgress) SetFraction(index int, fraction float64) {
+	if fraction < 0 {
+		return
+	}
+	if fraction > 1 {
+		fraction = 1
+	}
+	value.mu.Lock()
+	tracker := value.ensureTrackerLocked()
+	target := int64(float64(value.totals[index]) * fraction)
+	delta := target - value.current[index]
+	if delta > 0 {
+		value.current[index] = target
+	}
+	value.mu.Unlock()
+	tracker.Add(delta)
+	if value.aggregate != nil && delta > 0 {
+		value.aggregate.Add(int64(float64(delta) * value.aggregateWeight))
+	}
+}
+
+func (value *weightedProgress) Complete(index int) {
+	value.SetFraction(index, 1)
+}
+
+func (value *weightedProgress) Done() {
+	value.mu.Lock()
+	tracker := value.ensureTrackerLocked()
+	value.mu.Unlock()
+	tracker.Done()
+}
+
+func stageOperations(
+	ctx context.Context,
+	operations []modernizationOperation,
+	jobs int,
+	convertProgress *weightedProgress,
+	validateProgress *weightedProgress,
+	reporter progress.Reporter,
+) error {
+	workerContext, cancel := context.WithCancel(ctx)
+	defer cancel()
+	if jobs > len(operations) {
+		jobs = len(operations)
+	}
+	indexes := make(chan int)
+	var workers sync.WaitGroup
+	var firstError error
+	var firstErrorOnce sync.Once
+	for worker := 0; worker < jobs; worker++ {
+		workers.Add(1)
+		go func(worker int) {
+			defer workers.Done()
+			fileProgress := &fileProgress{reporter: reporter, object: fmt.Sprintf("%d/%d", worker+1, jobs)}
+			for index := range indexes {
+				if workerContext.Err() != nil {
+					return
+				}
+				operation := &operations[index]
+				fileProgress.SetStage(operation, "Hashing source")
+				entry, err := stageOperation(workerContext, operation, index, convertProgress, validateProgress, fileProgress)
+				if err != nil {
+					firstErrorOnce.Do(func() {
+						firstError = fmt.Errorf("%s %q: %w", operation.operation, operation.sourcePath, err)
+						cancel()
+					})
+					return
+				}
+				operation.entry = entry
+				fileProgress.Done(operation)
+			}
+		}(worker)
+	}
+sendLoop:
+	for index := range operations {
+		select {
+		case indexes <- index:
+		case <-workerContext.Done():
+			break sendLoop
+		}
+	}
+	close(indexes)
+	workers.Wait()
+	if firstError != nil {
+		return firstError
+	}
+	return ctx.Err()
+}
+
+func stageOperation(
+	ctx context.Context,
+	operation *modernizationOperation,
+	index int,
+	convertProgress *weightedProgress,
+	validateProgress *weightedProgress,
+	fileProgress *fileProgress,
+) (provenanceEntry, error) {
+	convertProgress.SetDetail("hashing source: " + operation.sourcePath)
 	inputChecksum, inputSize, err := checksumFile(ctx, operation.sourcePath)
 	if err != nil {
 		return provenanceEntry{}, err
@@ -376,17 +748,23 @@ func stageOperation(ctx context.Context, operation *modernizationOperation, trac
 	if inputSize != operation.info.Size() {
 		return provenanceEntry{}, fmt.Errorf("source size changed from %d to %d bytes", operation.info.Size(), inputSize)
 	}
-	parent := filepath.Dir(operation.targetPath)
-	if operation.targetRoot != "" {
-		if err := rejectSymlinkComponents(operation.targetRoot, parent); err != nil {
+	stageTarget := operation.targetPath
+	securityRoot := operation.targetRoot
+	if operation.stageTarget != "" {
+		stageTarget = operation.stageTarget
+		securityRoot = operation.stageRoot
+	}
+	parent := filepath.Dir(stageTarget)
+	if securityRoot != "" {
+		if err := rejectSymlinkComponents(securityRoot, parent); err != nil {
 			return provenanceEntry{}, err
 		}
 	}
 	if err := os.MkdirAll(parent, 0o750); err != nil {
 		return provenanceEntry{}, fmt.Errorf("create output directory: %w", err)
 	}
-	if operation.targetRoot != "" {
-		if err := rejectSymlinkComponents(operation.targetRoot, parent); err != nil {
+	if securityRoot != "" {
+		if err := rejectSymlinkComponents(securityRoot, parent); err != nil {
 			return provenanceEntry{}, err
 		}
 	}
@@ -402,19 +780,46 @@ func stageOperation(ctx context.Context, operation *modernizationOperation, trac
 	var selectedConverter provenanceConverter
 	var validation []string
 	if operation.operation == "copy" {
-		tracker.SetDetailImmediate("copying unchanged: " + operation.sourcePath)
-		if err := copyFile(ctx, operation.sourcePath, operation.stagePath); err != nil {
+		convertProgress.SetDetail("copying unchanged: " + operation.sourcePath)
+		fileProgress.SetFraction(operation, "Copying", 0)
+		var report converterProgressFunc
+		if convertProgress.Enabled() {
+			report = func(fraction float64) {
+				convertProgress.SetFraction(index, fraction)
+				fileProgress.SetFraction(operation, "Copying", fraction)
+			}
+		}
+		if err := copyFileWithProgress(ctx, operation.sourcePath, operation.stagePath, operation.info.Size(), report); err != nil {
 			return provenanceEntry{}, err
 		}
 		selectedConverter = provenanceConverter{Name: "identity-copy", Version: "1", Parameters: map[string]string{"lossy": "false"}}
 		validation = []string{"sha256-source-output"}
 	} else {
-		tracker.SetDetailImmediate("converting: " + operation.sourcePath)
-		if err := operation.converter.Convert(ctx, operation.sourcePath, operation.stagePath); err != nil {
+		convertProgress.SetDetail("converting: " + operation.sourcePath)
+		fileProgress.SetFraction(operation, "Converting", 0)
+		if selected, ok := operation.converter.(progressAwareConverter); ok && convertProgress.Enabled() {
+			err = selected.ConvertWithProgress(ctx, operation.sourcePath, operation.stagePath, func(fraction float64) {
+				convertProgress.SetFraction(index, fraction)
+				fileProgress.SetFraction(operation, "Converting", fraction)
+			})
+		} else {
+			err = operation.converter.Convert(ctx, operation.sourcePath, operation.stagePath)
+		}
+		if err != nil {
 			return provenanceEntry{}, err
 		}
-		tracker.SetDetailImmediate("validating: " + operation.sourcePath)
-		if err := operation.converter.Validate(ctx, operation.sourcePath, operation.stagePath); err != nil {
+		convertProgress.Complete(index)
+		validateProgress.SetDetail("validating: " + operation.targetPath)
+		fileProgress.SetFraction(operation, "Validating output", 0)
+		if selected, ok := operation.converter.(progressAwareConverter); ok && validateProgress.Enabled() {
+			err = selected.ValidateWithProgress(ctx, operation.sourcePath, operation.stagePath, func(fraction float64) {
+				validateProgress.SetFraction(index, fraction)
+				fileProgress.SetFraction(operation, "Validating output", fraction)
+			})
+		} else {
+			err = operation.converter.Validate(ctx, operation.sourcePath, operation.stagePath)
+		}
+		if err != nil {
 			return provenanceEntry{}, err
 		}
 		selectedConverter = provenanceConverter{
@@ -424,8 +829,10 @@ func stageOperation(ctx context.Context, operation *modernizationOperation, trac
 		}
 		validation = operation.converter.ValidationSteps()
 	}
+	convertProgress.Complete(index)
 
-	tracker.SetDetailImmediate("rechecking source: " + operation.sourcePath)
+	validateProgress.SetDetail("rechecking source: " + operation.sourcePath)
+	fileProgress.SetStage(operation, "Rechecking source")
 	verifiedChecksum, verifiedSize, err := checksumFile(ctx, operation.sourcePath)
 	if err != nil {
 		return provenanceEntry{}, err
@@ -433,7 +840,8 @@ func stageOperation(ctx context.Context, operation *modernizationOperation, trac
 	if verifiedChecksum != inputChecksum || verifiedSize != inputSize {
 		return provenanceEntry{}, errors.New("source changed while it was being modernized")
 	}
-	tracker.SetDetailImmediate("hashing output: " + operation.targetPath)
+	validateProgress.SetDetail("hashing output: " + operation.targetPath)
+	fileProgress.SetStage(operation, "Hashing output")
 	outputChecksum, outputSize, err := checksumFile(ctx, operation.stagePath)
 	if err != nil {
 		return provenanceEntry{}, err
@@ -447,9 +855,17 @@ func stageOperation(ctx context.Context, operation *modernizationOperation, trac
 	if err := os.Chtimes(operation.stagePath, operation.info.ModTime(), operation.info.ModTime()); err != nil {
 		return provenanceEntry{}, fmt.Errorf("set output time: %w", err)
 	}
+	fileProgress.SetStage(operation, "Syncing output")
 	if err := syncRegularFile(operation.stagePath); err != nil {
 		return provenanceEntry{}, err
 	}
+	if operation.stageTarget != "" {
+		if err := os.Rename(operation.stagePath, operation.stageTarget); err != nil {
+			return provenanceEntry{}, fmt.Errorf("finalize staged output %q: %w", operation.targetPath, err)
+		}
+		operation.stagePath = operation.stageTarget
+	}
+	validateProgress.Complete(index)
 	return provenanceEntry{
 		Operation:    operation.operation,
 		SourcePath:   operation.sourcePath,
@@ -461,6 +877,51 @@ func stageOperation(ctx context.Context, operation *modernizationOperation, trac
 		Output:       provenanceFile{Size: outputSize, Checksums: map[string]string{"sha256": outputChecksum}},
 		Validation:   validation,
 	}, nil
+}
+
+func (value *fileProgress) SetStage(operation *modernizationOperation, stage string) {
+	value.report(operation, stage, 0, 0, false, true)
+}
+
+func (value *fileProgress) SetFraction(operation *modernizationOperation, stage string, fraction float64) {
+	if fraction < 0 {
+		fraction = 0
+	}
+	if fraction > 1 {
+		fraction = 1
+	}
+	total := operation.info.Size()
+	value.report(operation, stage, int64(float64(total)*fraction), total, false, stage != value.lastStage)
+}
+
+func (value *fileProgress) Done(operation *modernizationOperation) {
+	total := operation.info.Size()
+	value.report(operation, "Completed", total, total, true, true)
+}
+
+func (value *fileProgress) report(
+	operation *modernizationOperation,
+	stage string,
+	current, total int64,
+	done, force bool,
+) {
+	if value == nil || value.reporter == nil {
+		return
+	}
+	now := time.Now()
+	if !force && !value.last.IsZero() && now.Sub(value.last) < 100*time.Millisecond {
+		return
+	}
+	value.last = now
+	value.lastStage = stage
+	value.reporter.Report(progress.Event{
+		Phase:   progress.PhaseModernizeFile,
+		Object:  value.object,
+		Detail:  stage + ": " + operation.sourcePath,
+		Current: current,
+		Total:   total,
+		Done:    done,
+	})
 }
 
 func syncRegularFile(path string) error {
@@ -479,6 +940,10 @@ func syncRegularFile(path string) error {
 }
 
 func copyFile(ctx context.Context, source, destination string) error {
+	return copyFileWithProgress(ctx, source, destination, 0, nil)
+}
+
+func copyFileWithProgress(ctx context.Context, source, destination string, total int64, report converterProgressFunc) error {
 	input, err := os.Open(source)
 	if err != nil {
 		return fmt.Errorf("open source for copy: %w", err)
@@ -488,7 +953,11 @@ func copyFile(ctx context.Context, source, destination string) error {
 	if err != nil {
 		return fmt.Errorf("open staged copy: %w", err)
 	}
-	_, copyErr := io.Copy(output, contextReader{ctx: ctx, reader: input})
+	reader := io.Reader(contextReader{ctx: ctx, reader: input})
+	if report != nil && total > 0 {
+		reader = &fractionReader{source: reader, total: total, report: report}
+	}
+	_, copyErr := io.Copy(output, reader)
 	closeErr := output.Close()
 	if copyErr != nil {
 		return fmt.Errorf("copy source: %w", copyErr)
@@ -496,12 +965,37 @@ func copyFile(ctx context.Context, source, destination string) error {
 	if closeErr != nil {
 		return fmt.Errorf("close staged copy: %w", closeErr)
 	}
+	if report != nil {
+		report(1)
+	}
 	return nil
 }
 
-func verifyStagedSources(ctx context.Context, operations []modernizationOperation) error {
+type fractionReader struct {
+	source  io.Reader
+	total   int64
+	current int64
+	report  converterProgressFunc
+}
+
+func (reader *fractionReader) Read(buffer []byte) (int, error) {
+	read, err := reader.source.Read(buffer)
+	if read > 0 {
+		reader.current += int64(read)
+		reader.report(float64(reader.current) / float64(reader.total))
+	}
+	return read, err
+}
+
+func verifyStagedSources(ctx context.Context, operations []modernizationOperation, reporter progress.Reporter) error {
+	var totalBytes int64
 	for _, operation := range operations {
-		checksum, size, err := checksumFile(ctx, operation.sourcePath)
+		totalBytes += operation.entry.Input.Size
+	}
+	tracker := progress.NewTracker(reporter, progress.PhaseVerify, "source integrity before publish", totalBytes)
+	for _, operation := range operations {
+		tracker.SetDetailImmediate(operation.sourcePath)
+		checksum, size, err := checksumFileTracked(ctx, operation.sourcePath, tracker)
 		if err != nil {
 			return fmt.Errorf("recheck source %q before publish: %w", operation.sourcePath, err)
 		}
@@ -509,6 +1003,61 @@ func verifyStagedSources(ctx context.Context, operations []modernizationOperatio
 			return fmt.Errorf("source %q changed after staging; no outputs were published", operation.sourcePath)
 		}
 	}
+	tracker.Done()
+	return nil
+}
+
+func commitDirectory(
+	ctx context.Context,
+	reportPath string,
+	manifest provenanceManifest,
+	transaction *directoryTransaction,
+	tracker *progress.Tracker,
+	publisher provenancePublisher,
+) error {
+	if transaction == nil {
+		return errors.New("directory modernization transaction is not configured")
+	}
+	reportInsideTarget := pathContains(transaction.targetRoot, reportPath)
+	if reportInsideTarget {
+		relative, err := filepath.Rel(transaction.targetRoot, reportPath)
+		if err != nil {
+			return fmt.Errorf("resolve staged provenance path: %w", err)
+		}
+		stagedReport := filepath.Join(transaction.stageRoot, relative)
+		if err := os.MkdirAll(filepath.Dir(stagedReport), 0o750); err != nil {
+			return fmt.Errorf("create staged provenance directory: %w", err)
+		}
+		tracker.SetDetailImmediate("writing provenance: " + reportPath)
+		if err := publisher(ctx, stagedReport, manifest); err != nil {
+			return err
+		}
+		tracker.Add(1)
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if _, err := os.Lstat(transaction.targetRoot); err == nil {
+		return fmt.Errorf("modernization target %q was created while staging; validated outputs were not published", transaction.targetRoot)
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("inspect modernization target before publish: %w", err)
+	}
+	tracker.SetDetailImmediate("publishing output tree: " + transaction.targetRoot)
+	if err := os.Rename(transaction.stageRoot, transaction.targetRoot); err != nil {
+		return fmt.Errorf("publish modernization target %q: %w", transaction.targetRoot, err)
+	}
+	tracker.Add(1)
+	if reportInsideTarget {
+		return nil
+	}
+	tracker.SetDetailImmediate("writing provenance: " + reportPath)
+	if err := publisher(ctx, reportPath, manifest); err != nil {
+		if rollbackErr := os.Rename(transaction.targetRoot, transaction.stageRoot); rollbackErr != nil {
+			return fmt.Errorf("publish provenance: %v; rollback output tree: %w", err, rollbackErr)
+		}
+		return err
+	}
+	tracker.Add(1)
 	return nil
 }
 
@@ -619,13 +1168,21 @@ func commitReplacements(ctx context.Context, reportPath string, manifest provena
 }
 
 func checksumFile(ctx context.Context, filePath string) (string, int64, error) {
+	return checksumFileTracked(ctx, filePath, nil)
+}
+
+func checksumFileTracked(ctx context.Context, filePath string, tracker *progress.Tracker) (string, int64, error) {
 	file, err := os.Open(filePath)
 	if err != nil {
 		return "", 0, fmt.Errorf("open %q for checksum: %w", filePath, err)
 	}
 	defer file.Close()
 	hash := sha256.New()
-	written, err := io.Copy(hash, contextReader{ctx: ctx, reader: file})
+	reader := io.Reader(contextReader{ctx: ctx, reader: file})
+	if tracker != nil {
+		reader = progress.Reader{Source: reader, Tracker: tracker}
+	}
+	written, err := io.Copy(hash, reader)
 	if err != nil {
 		return "", 0, fmt.Errorf("checksum %q: %w", filePath, err)
 	}

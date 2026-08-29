@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"GoArchive/internal/app"
 	internalprogress "GoArchive/internal/progress"
@@ -37,6 +38,48 @@ func TestProgressModelRendersKnownAndUnknownWork(t *testing.T) {
 		if !strings.Contains(view, want) {
 			t.Errorf("view %q does not contain %q", view, want)
 		}
+	}
+}
+
+func TestProgressModelShowsVerifyIOWaitAfterStall(t *testing.T) {
+	model := newProgressModel(func() {}, false)
+	updated, _ := model.Update(progressEventMsg(internalprogress.Event{
+		Phase: internalprogress.PhaseVerify, Object: "source integrity", Current: 512, Total: 1024, Detail: "video.mp4",
+	}))
+	model = updated.(progressModel)
+	key, _ := progressRowKey(internalprogress.Event{Phase: internalprogress.PhaseVerify, Object: "source integrity"})
+	row := model.rows[key]
+	row.changed = time.Now().Add(-6 * time.Second)
+	model.rows[key] = row
+	view := model.View().Content
+	for _, want := range []string{"Verifying", "512 B/1.0 KiB", "video.mp4", "Waiting for source I/O 6s"} {
+		if !strings.Contains(view, want) {
+			t.Errorf("view %q does not contain %q", view, want)
+		}
+	}
+}
+
+func TestProgressModelShowsModernizeOverallAndConcurrentJobs(t *testing.T) {
+	model := newProgressModel(func() {}, false)
+	for _, event := range []internalprogress.Event{
+		{Phase: internalprogress.PhaseModernize, Object: "all files", Current: 512, Total: 1024, Detail: "2 active jobs"},
+		{Phase: internalprogress.PhaseModernizeFile, Object: "1/2", Current: 256, Total: 1024, Detail: "Converting: video-one.avi"},
+		{Phase: internalprogress.PhaseModernizeFile, Object: "2/2", Current: 768, Total: 1024, Detail: "Validating output: video-two.mp4"},
+	} {
+		updated, _ := model.Update(progressEventMsg(event))
+		model = updated.(progressModel)
+	}
+	view := model.View().Content
+	for _, want := range []string{
+		"Modernizing", "512 B/1.0 KiB", "2 active jobs",
+		"Job", "1/2", "Converting: video-one.avi", "2/2", "Validating output: video-two.mp4",
+	} {
+		if !strings.Contains(view, want) {
+			t.Errorf("view %q does not contain %q", view, want)
+		}
+	}
+	if lines := strings.Count(view, "\n") + 1; lines != 3 {
+		t.Errorf("modernization view has %d lines: %q", lines, view)
 	}
 }
 

@@ -841,6 +841,31 @@ func TestModernizeRejectsInvalidVideoOptionCombinations(t *testing.T) {
 	}
 }
 
+func TestModernizeRunPassesPerformanceValidationAndMetadataOptions(t *testing.T) {
+	service := &fakeModernizationService{}
+	var stdout bytes.Buffer
+	root := NewRootCmdWithServices(&stdout, &bytes.Buffer{}, app.Services{Modernizer: service})
+	root.SetArgs([]string{
+		"modernize", "run", "unused",
+		"--target", "modernized",
+		"--jobs", "3",
+		"--encoding-speed", "slow",
+		"--validation", "standard",
+		"--strict-os-metadata",
+	})
+	if err := root.Execute(); err != nil {
+		t.Fatal(err)
+	}
+	request := service.executeRequest
+	if service.executeCalls != 1 || request.Jobs != 3 || request.EncodingSpeed != "slow" ||
+		request.ValidationLevel != "standard" || !request.StrictOSMetadata {
+		t.Fatalf("run request = %#v; calls = %d", request, service.executeCalls)
+	}
+	if !strings.Contains(stdout.String(), "OS metadata included when present") {
+		t.Fatalf("run output = %q", stdout.String())
+	}
+}
+
 func TestModernizeRunCommandConvertsBMP(t *testing.T) {
 	workspace := t.TempDir()
 	source := filepath.Join(workspace, "legacy.bmp")

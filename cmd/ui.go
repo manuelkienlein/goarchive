@@ -150,6 +150,7 @@ type progressRow struct {
 	stages   map[progress.Phase]progress.Event
 	partName string
 	started  time.Time
+	changed  time.Time
 }
 
 type progressModel struct {
@@ -192,9 +193,13 @@ func (model progressModel) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 		row, exists := model.rows[key]
 		if !exists {
 			row.started = time.Now()
+			row.changed = row.started
 			model.order = append(model.order, key)
 		} else if row.done() && !event.Done && event.Current == 0 {
 			row.started = time.Now()
+			row.changed = row.started
+		} else if event.Current > row.event.Current || event.Detail != row.event.Detail {
+			row.changed = time.Now()
 		}
 		row.event = event
 		if partName != "" {
@@ -284,7 +289,7 @@ func (model progressModel) renderRow(row progressRow) string {
 	if row.partName != "" {
 		return model.renderArchivePartRow(row)
 	}
-	return model.renderEventRow(row.event, row.started, phaseLabel(row.event.Phase))
+	return model.renderEventRow(row.event, row.started, row.changed, phaseLabel(row.event.Phase))
 }
 
 func (model progressModel) renderArchivePartRow(row progressRow) string {
@@ -323,7 +328,7 @@ func (model progressModel) renderArchivePartRow(row progressRow) string {
 	event.Object = row.partName
 	event.Detail = detail
 	event.Done = row.done()
-	return model.renderEventRow(event, row.started, "Archive part")
+	return model.renderEventRow(event, row.started, row.changed, "Archive part")
 }
 
 func (row progressRow) packingStatus() string {
@@ -341,7 +346,7 @@ func (row progressRow) packingStatus() string {
 	return "Packing"
 }
 
-func (model progressModel) renderEventRow(event progress.Event, started time.Time, label string) string {
+func (model progressModel) renderEventRow(event progress.Event, started, changed time.Time, label string) string {
 	mark := model.spinner.View()
 	if event.Done {
 		mark = "✓"
@@ -384,6 +389,9 @@ func (model progressModel) renderEventRow(event progress.Event, started time.Tim
 	currentItem := compactProgressDetail(event.Detail)
 	if currentItem != "" {
 		currentItem = "  · " + currentItem
+	}
+	if !event.Done && event.Phase == progress.PhaseVerify && !changed.IsZero() && time.Since(changed) >= 5*time.Second {
+		currentItem += "  · Waiting for source I/O " + compactDuration(time.Since(changed))
 	}
 	return fmt.Sprintf("%s %s%s%s%s", mark, label, object, amount, currentItem)
 }
@@ -456,6 +464,7 @@ func progressUsesItems(phase progress.Phase) bool {
 		progress.PhaseScan,
 		progress.PhaseDetect,
 		progress.PhaseInventory,
+		progress.PhasePrepare,
 		progress.PhaseDelete,
 		progress.PhasePublish:
 		return true
@@ -493,9 +502,13 @@ func phaseLabel(phase progress.Phase) string {
 		progress.PhaseDetect:        "Detecting formats",
 		progress.PhaseHash:          "Hashing",
 		progress.PhaseInventory:     "Inventory",
+		progress.PhasePrepare:       "Prepared run",
 		progress.PhasePackage:       "Packaging",
+		progress.PhaseModernize:     "Modernizing",
+		progress.PhaseModernizeFile: "Job",
 		progress.PhaseConvert:       "Converting",
-		progress.PhasePublish:       "Publishing report",
+		progress.PhaseValidate:      "Validating outputs",
+		progress.PhasePublish:       "Publishing outputs",
 		progress.PhaseSpool:         "Preparing upload",
 		progress.PhaseUploadPrepare: "Preparing multipart",
 		progress.PhaseUpload:        "Uploading",

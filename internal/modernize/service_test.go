@@ -18,6 +18,7 @@ import (
 
 	"GoArchive/internal/app"
 	"GoArchive/internal/inspection"
+	"GoArchive/internal/progress"
 
 	"golang.org/x/image/bmp"
 )
@@ -48,6 +49,43 @@ func TestPlanReportsRiskReadinessAndCurrentFiles(t *testing.T) {
 	}
 	if recommendation := bySource["wav"]; recommendation.TargetProfile != "m4a-aac" || recommendation.Available || !containsString(recommendation.Missing, "ffmpeg") {
 		t.Errorf("WAV recommendation = %#v", recommendation)
+	}
+}
+
+func TestPlanIgnoresOSMetadataByDefaultAndCanIncludeItStrictly(t *testing.T) {
+	directory := t.TempDir()
+	if err := os.WriteFile(filepath.Join(directory, "current.txt"), []byte("current"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(directory, ".env"), []byte("ARCHIVE=true"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(directory, ".DS_Store"), []byte("finder metadata"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	metadataDirectory := filepath.Join(directory, ".Spotlight-V100")
+	if err := os.Mkdir(metadataDirectory, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(metadataDirectory, "index"), []byte("metadata"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	plan, err := New().Plan(context.Background(), app.ModernizeRequest{Paths: []string{directory}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if plan.ScannedFiles != 2 || plan.IgnoredMetadata != 2 {
+		t.Fatalf("default metadata plan = %#v", plan)
+	}
+	strict, err := New().Plan(context.Background(), app.ModernizeRequest{
+		Paths: []string{directory}, StrictOSMetadata: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strict.ScannedFiles != 4 || strict.IgnoredMetadata != 0 {
+		t.Fatalf("strict metadata plan = %#v", strict)
 	}
 }
 
@@ -132,7 +170,7 @@ func TestOfficePoliciesUseNativeAndApplicationAwareConverters(t *testing.T) {
 		t.Errorf("ordinary PDF alias = %q, want pdfa-2b", got)
 	}
 
-	registry := defaultConverters(missingCommandRunner{}, "", false, compressionForLevel(5))
+	registry := defaultConverters(missingCommandRunner{}, "", false, compressionForLevel(5), ValidationFull)
 	for _, target := range []string{"odt", "docx", "office-pdf"} {
 		if _, registered := registry[converterKey{sourceMediaType: wordMediaType, targetProfile: target}]; !registered {
 			t.Errorf("DOCX target %q is not registered", target)
@@ -453,15 +491,20 @@ func TestCompressionLevelsMapCodecsAndRejectInvalidValues(t *testing.T) {
 		t.Fatal(err)
 	}
 	if light.H264CRF >= strong.H264CRF || light.HEVCCRF >= strong.HEVCCRF || light.AV1CRF >= strong.AV1CRF ||
-		light.ImageQuality <= strong.ImageQuality || light.AV1Preset <= strong.AV1Preset {
+		light.ImageQuality <= strong.ImageQuality {
 		t.Fatalf("compression mapping does not get stronger: light=%#v strong=%#v", light, strong)
 	}
+	fast := applyEncodingSpeed(strong, EncodingSpeedFast)
+	slow := applyEncodingSpeed(strong, EncodingSpeedSlow)
+	if fast.H26xPreset != "fast" || fast.AV1Preset != 8 || slow.H26xPreset != "slow" || slow.AV1Preset != 4 {
+		t.Fatalf("encoding speed mapping = fast:%#v slow:%#v", fast, slow)
+	}
 	parameters := newFFmpegConverterWithCompression(missingCommandRunner{}, ffmpegWebMAV1, strong).Parameters()
-	if parameters["compression_level"] != "9" || parameters["crf"] != "48" || parameters["preset"] != "4" {
+	if parameters["compression_level"] != "9" || parameters["crf"] != "48" || parameters["preset"] != "6" || parameters["encoding_speed"] != "balanced" {
 		t.Fatalf("AV1 parameters = %#v", parameters)
 	}
 	hevcParameters := newFFmpegConverterWithCompression(missingCommandRunner{}, ffmpegMP4HEVC, strong).Parameters()
-	if hevcParameters["compression_level"] != "9" || hevcParameters["crf"] != "41" || hevcParameters["preset"] != "slower" {
+	if hevcParameters["compression_level"] != "9" || hevcParameters["crf"] != "41" || hevcParameters["preset"] != "medium" || hevcParameters["encoding_speed"] != "balanced" {
 		t.Fatalf("HEVC parameters = %#v", hevcParameters)
 	}
 	for _, level := range []int{-1, 10} {
@@ -545,6 +588,161 @@ func TestExecuteDirectoryCreatesValidatedMirrorAndProvenance(t *testing.T) {
 	}
 	if manifest.Statistics.Converted != 1 || manifest.Statistics.Copied != 1 || len(manifest.Entries) != 2 {
 		t.Errorf("manifest statistics = %#v", manifest.Statistics)
+	}
+}
+
+func TestExecuteDirectoryStagesOutsideTargetAndIgnoresFinderMetadata(t *testing.T) {
+	workspace := t.TempDir()
+	source := filepath.Join(workspace, "source")
+	if err := os.Mkdir(source, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	writeBMP(t, filepath.Join(source, "legacy.bmp"), image.NewNRGBA(image.Rect(0, 0, 1, 1)))
+	if err := os.WriteFile(filepath.Join(source, ".DS_Store"), []byte("source finder metadata"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	target := filepath.Join(workspace, "modernized")
+	if err := os.Mkdir(target, 0o711); err != nil {
+		t.Fatal(err)
+	}
+	var targetVisibleDuringStaging bool
+	lastProgress := make(map[progress.Phase]progress.Event)
+	reporter := progress.ReporterFunc(func(event progress.Event) {
+		lastProgress[event.Phase] = event
+		if event.Phase != progress.PhaseModernize && event.Phase != progress.PhaseModernizeFile && event.Phase != progress.PhaseVerify {
+			return
+		}
+		if _, err := os.Lstat(target); err == nil {
+			targetVisibleDuringStaging = true
+		}
+	})
+
+	result, err := New().Execute(context.Background(), app.ModernizeRequest{
+		Paths: []string{source}, Mode: ModeDirectory, TargetDir: target, Progress: reporter,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if targetVisibleDuringStaging {
+		t.Fatal("directory target was visible before atomic publish")
+	}
+	if result.Converted != 1 || result.IgnoredMetadata != 1 || result.Timings.Total <= 0 {
+		t.Fatalf("result = %#v", result)
+	}
+	for _, phase := range []progress.Phase{progress.PhasePrepare, progress.PhaseModernize, progress.PhaseModernizeFile, progress.PhaseVerify, progress.PhasePublish} {
+		if event := lastProgress[phase]; !event.Done || event.Total <= 0 || event.Current != event.Total {
+			t.Errorf("final %s progress = %#v", phase, event)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(target, "source", "legacy.png")); err != nil {
+		t.Fatalf("published output missing: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(target, "source", ".DS_Store")); !os.IsNotExist(err) {
+		t.Fatalf("OS metadata was published: %v", err)
+	}
+	info, err := os.Stat(target)
+	if err != nil || info.Mode().Perm() != 0o711 {
+		t.Fatalf("target mode = %v, %v", info.Mode().Perm(), err)
+	}
+	staging, err := filepath.Glob(filepath.Join(workspace, ".goarchive-modernize-modernized-*"))
+	if err != nil || len(staging) != 0 {
+		t.Fatalf("staging leftovers = %v, %v", staging, err)
+	}
+}
+
+func TestExecuteDirectoryIncludesOSMetadataInStrictMode(t *testing.T) {
+	workspace := t.TempDir()
+	source := filepath.Join(workspace, "source")
+	if err := os.Mkdir(source, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(source, "current.txt"), []byte("content"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	metadata := []byte("finder metadata")
+	if err := os.WriteFile(filepath.Join(source, ".DS_Store"), metadata, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	target := filepath.Join(workspace, "modernized")
+	result, err := New().Execute(context.Background(), app.ModernizeRequest{
+		Paths:            []string{source},
+		Mode:             ModeDirectory,
+		TargetDir:        target,
+		StrictOSMetadata: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Copied != 2 || result.IgnoredMetadata != 0 {
+		t.Fatalf("strict result = %#v", result)
+	}
+	copied, err := os.ReadFile(filepath.Join(target, "source", ".DS_Store"))
+	if err != nil || string(copied) != string(metadata) {
+		t.Fatalf("strict metadata output = %q, %v", copied, err)
+	}
+}
+
+func TestExecuteDirectoryRejectsTargetCreatedDuringStaging(t *testing.T) {
+	workspace := t.TempDir()
+	source := filepath.Join(workspace, "source")
+	if err := os.Mkdir(source, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	writeBMP(t, filepath.Join(source, "legacy.bmp"), image.NewNRGBA(image.Rect(0, 0, 1, 1)))
+	target := filepath.Join(workspace, "modernized")
+	created := false
+	reporter := progress.ReporterFunc(func(event progress.Event) {
+		if created || event.Phase != progress.PhaseVerify || event.Done {
+			return
+		}
+		created = true
+		if err := os.MkdirAll(target, 0o700); err != nil {
+			t.Fatalf("create competing target: %v", err)
+		}
+		if err := os.WriteFile(filepath.Join(target, ".DS_Store"), []byte("finder"), 0o600); err != nil {
+			t.Fatalf("create competing metadata: %v", err)
+		}
+	})
+
+	_, err := New().Execute(context.Background(), app.ModernizeRequest{
+		Paths: []string{source}, Mode: ModeDirectory, TargetDir: target, Progress: reporter,
+	})
+	if err == nil || !strings.Contains(err.Error(), "was created while staging") {
+		t.Fatalf("Execute() error = %v", err)
+	}
+	contents, readErr := os.ReadFile(filepath.Join(target, ".DS_Store"))
+	if readErr != nil || string(contents) != "finder" {
+		t.Fatalf("competing target was changed: %q, %v", contents, readErr)
+	}
+	staging, globErr := filepath.Glob(filepath.Join(workspace, ".goarchive-modernize-modernized-*"))
+	if globErr != nil || len(staging) != 0 {
+		t.Fatalf("staging leftovers = %v, %v", staging, globErr)
+	}
+}
+
+func TestExecuteRejectsNonEmptyDirectoryTargetBeforeScanningSources(t *testing.T) {
+	workspace := t.TempDir()
+	target := filepath.Join(workspace, "target")
+	if err := os.Mkdir(target, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(target, "existing.txt"), []byte("keep"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var progressEvents int
+	_, err := New().Execute(context.Background(), app.ModernizeRequest{
+		Paths:     []string{filepath.Join(workspace, "missing-source")},
+		Mode:      ModeDirectory,
+		TargetDir: target,
+		Progress: progress.ReporterFunc(func(progress.Event) {
+			progressEvents++
+		}),
+	})
+	if err == nil || !strings.Contains(err.Error(), "must be empty") {
+		t.Fatalf("Execute() error = %v", err)
+	}
+	if progressEvents != 0 {
+		t.Fatalf("scan emitted %d progress events before target rejection", progressEvents)
 	}
 }
 
@@ -952,8 +1150,8 @@ func TestManualVideoTargetsCreateCompressedMP4WithRequestedLevel(t *testing.T) {
 		wantCRF    string
 		wantPreset string
 	}{
-		{name: "HEVC", codec: VideoCodecHEVC, preset: ffmpegMP4HEVC, wantCodec: "hevc", wantTag: "hvc1", wantCRF: "33", wantPreset: "slow"},
-		{name: "AV1", codec: VideoCodecAV1, preset: ffmpegMP4AV1, wantCodec: "av1", wantTag: "av01", wantCRF: "38", wantPreset: "5"},
+		{name: "HEVC", codec: VideoCodecHEVC, preset: ffmpegMP4HEVC, wantCodec: "hevc", wantTag: "hvc1", wantCRF: "33", wantPreset: "medium"},
+		{name: "AV1", codec: VideoCodecAV1, preset: ffmpegMP4AV1, wantCodec: "av1", wantTag: "av01", wantCRF: "38", wantPreset: "6"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			selected := newFFmpegConverterWithCompression(runner, test.preset, settings)

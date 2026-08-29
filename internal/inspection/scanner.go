@@ -42,6 +42,28 @@ func WalkFilesWithProgress(
 	return walkFiles(ctx, paths, followSymlinks, reporter, visit)
 }
 
+// WalkFilesWithProgressFiltered is WalkFilesWithProgress with an entry-level
+// filter. Returning true for a directory prunes its complete subtree.
+func WalkFilesWithProgressFiltered(
+	ctx context.Context,
+	paths []string,
+	followSymlinks bool,
+	reporter progress.Reporter,
+	skip func(string, os.FileInfo) (bool, error),
+	visit func(string, os.FileInfo) error,
+) (WalkResult, error) {
+	s, err := runScan(ctx, paths, followSymlinks, reporter, skip, nil, visit)
+	if err != nil {
+		return WalkResult{}, err
+	}
+	directories := make([]string, 0, len(s.seenDirs))
+	for directory := range s.seenDirs {
+		directories = append(directories, directory)
+	}
+	sort.Strings(directories)
+	return WalkResult{PhysicalDirectories: directories}, nil
+}
+
 func walkFiles(
 	ctx context.Context,
 	paths []string,

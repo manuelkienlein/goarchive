@@ -1,6 +1,7 @@
 package modernize
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"fmt"
@@ -30,6 +31,13 @@ type converter interface {
 	Validate(context.Context, string, string) error
 }
 
+type converterProgressFunc func(float64)
+
+type progressAwareConverter interface {
+	ConvertWithProgress(context.Context, string, string, converterProgressFunc) error
+	ValidateWithProgress(context.Context, string, string, converterProgressFunc) error
+}
+
 type converterKey struct {
 	sourceMediaType string
 	targetProfile   string
@@ -40,6 +48,10 @@ type converterRegistry map[converterKey]converter
 type commandRunner interface {
 	LookPath(string) (string, error)
 	Run(context.Context, string, ...string) ([]byte, error)
+}
+
+type streamingCommandRunner interface {
+	RunStreaming(context.Context, string, []string, func(string)) ([]byte, error)
 }
 
 type osCommandRunner struct{}
@@ -66,7 +78,45 @@ func (osCommandRunner) Run(ctx context.Context, name string, arguments ...string
 	return stdout.Bytes(), nil
 }
 
-func defaultConverters(runner commandRunner, pdfICCProfile string, strictPDFA bool, compression compressionSettings) converterRegistry {
+func (osCommandRunner) RunStreaming(ctx context.Context, name string, arguments []string, onLine func(string)) ([]byte, error) {
+	command := exec.CommandContext(ctx, name, arguments...)
+	stdout, err := command.StdoutPipe()
+	if err != nil {
+		return nil, fmt.Errorf("open %s progress output: %w", name, err)
+	}
+	var output, stderr bytes.Buffer
+	command.Stderr = &stderr
+	if err := command.Start(); err != nil {
+		return nil, fmt.Errorf("start %s: %w", name, err)
+	}
+	scanner := bufio.NewScanner(stdout)
+	for scanner.Scan() {
+		line := scanner.Text()
+		output.WriteString(line)
+		output.WriteByte('\n')
+		if onLine != nil {
+			onLine(line)
+		}
+	}
+	scanErr := scanner.Err()
+	waitErr := command.Wait()
+	if scanErr != nil {
+		return output.Bytes(), fmt.Errorf("read %s progress output: %w", name, scanErr)
+	}
+	if waitErr != nil {
+		message := strings.TrimSpace(stderr.String())
+		if message == "" {
+			message = strings.TrimSpace(output.String())
+		}
+		if message == "" {
+			return output.Bytes(), fmt.Errorf("%s: %w", name, waitErr)
+		}
+		return output.Bytes(), fmt.Errorf("%s: %s: %w", name, message, waitErr)
+	}
+	return output.Bytes(), nil
+}
+
+func defaultConverters(runner commandRunner, pdfICCProfile string, strictPDFA bool, compression compressionSettings, validation string) converterRegistry {
 	registry := converterRegistry{}
 	register := func(mediaTypes []string, profile string, selected converter) {
 		for _, mediaType := range mediaTypes {
@@ -93,14 +143,14 @@ func defaultConverters(runner commandRunner, pdfICCProfile string, strictPDFA bo
 		"video/x-flv", "video/mpeg", "video/mp4", "video/x-m4v", "video/webm", "video/matroska", "video/x-matroska",
 		"video/3gpp", "video/3gpp2", "video/mj2", "application/vnd.rn-realmedia", "application/vnd.rn-realmedia-vbr",
 	}
-	register(videoTypes, "mkv-ffv1", newFFmpegConverter(runner, ffmpegMKVFFV1))
-	register(videoTypes, "mp4-copy-h264", newFFmpegConverter(runner, ffmpegMP4CopyH264))
-	register(videoTypes, "mp4-copy-hevc", newFFmpegConverter(runner, ffmpegMP4CopyHEVC))
-	register(videoTypes, "mp4-copy-av1", newFFmpegConverter(runner, ffmpegMP4CopyAV1))
-	register(videoTypes, "mp4-h264", newFFmpegConverterWithCompression(runner, ffmpegMP4H264, compression))
-	register(videoTypes, "mp4-hevc", newFFmpegConverterWithCompression(runner, ffmpegMP4HEVC, compression))
-	register(videoTypes, "mp4-av1", newFFmpegConverterWithCompression(runner, ffmpegMP4AV1, compression))
-	register(videoTypes, "webm-av1", newFFmpegConverterWithCompression(runner, ffmpegWebMAV1, compression))
+	register(videoTypes, "mkv-ffv1", newFFmpegConverterWithOptions(runner, ffmpegMKVFFV1, compression, validation))
+	register(videoTypes, "mp4-copy-h264", newFFmpegConverterWithOptions(runner, ffmpegMP4CopyH264, compression, validation))
+	register(videoTypes, "mp4-copy-hevc", newFFmpegConverterWithOptions(runner, ffmpegMP4CopyHEVC, compression, validation))
+	register(videoTypes, "mp4-copy-av1", newFFmpegConverterWithOptions(runner, ffmpegMP4CopyAV1, compression, validation))
+	register(videoTypes, "mp4-h264", newFFmpegConverterWithOptions(runner, ffmpegMP4H264, compression, validation))
+	register(videoTypes, "mp4-hevc", newFFmpegConverterWithOptions(runner, ffmpegMP4HEVC, compression, validation))
+	register(videoTypes, "mp4-av1", newFFmpegConverterWithOptions(runner, ffmpegMP4AV1, compression, validation))
+	register(videoTypes, "webm-av1", newFFmpegConverterWithOptions(runner, ffmpegWebMAV1, compression, validation))
 	register([]string{"application/pdf", "application/postscript"}, "pdfa-2b", newPDFAConverter(runner, pdfICCProfile, strictPDFA))
 	// LibreOffice remains the broad, application-aware backend for legacy and
 	// complex office documents. Native converters registered afterwards take

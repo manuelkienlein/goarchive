@@ -179,6 +179,21 @@ func hiddenEntry(_ string, info os.FileInfo) bool {
 		platformHiddenEntry(info)
 }
 
+// IsOSMetadata identifies disposable metadata created by common desktop
+// operating systems without treating every dotfile as disposable.
+func IsOSMetadata(_ string, info os.FileInfo) bool {
+	name := info.Name()
+	if strings.HasPrefix(name, "._") {
+		return true
+	}
+	switch strings.ToLower(name) {
+	case ".ds_store", ".spotlight-v100", ".trashes", ".fseventsd", "thumbs.db", "desktop.ini", "icon\r", "__macosx":
+		return true
+	default:
+		return false
+	}
+}
+
 type directoryExcluder struct {
 	roots          []string
 	patterns       []directoryPattern

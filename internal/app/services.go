@@ -6,6 +6,7 @@ package app
 import (
 	"context"
 	"errors"
+	"time"
 
 	"GoArchive/internal/manifest"
 	"GoArchive/internal/progress"
@@ -233,20 +234,36 @@ type ModernizeRequest struct {
 	CompressionLevel int
 	VideoCodec       string
 	VideoContainer   string
+	EncodingSpeed    string
+	ValidationLevel  string
+	Jobs             int
 	ToolVersion      string
 	Confirmed        bool
 	FollowSymlinks   bool
+	StrictOSMetadata bool
 	Progress         progress.Reporter
 }
 
 type ModernizeResult struct {
-	Converted      int64
-	Copied         int64
-	Skipped        int64
-	InputBytes     int64
-	OutputBytes    int64
-	BytesDelta     int64
-	ProvenancePath string
+	Converted       int64
+	Copied          int64
+	Skipped         int64
+	InputBytes      int64
+	OutputBytes     int64
+	BytesDelta      int64
+	ProvenancePath  string
+	IgnoredMetadata int64
+	Timings         ModernizeTimings
+}
+
+// ModernizeTimings exposes coarse phase durations without changing the
+// durable modernization.json schema.
+type ModernizeTimings struct {
+	Total   time.Duration
+	Scan    time.Duration
+	Stage   time.Duration
+	Verify  time.Duration
+	Publish time.Duration
 }
 
 type ModernizePlan struct {
@@ -260,6 +277,7 @@ type ModernizePlan struct {
 	Current         int64
 	Unknown         int64
 	Excluded        int64
+	IgnoredMetadata int64
 	Recommendations []ModernizeRecommendation
 }
 
@@ -272,6 +290,9 @@ type ModernizePolicySummary struct {
 	CompressionLevel int
 	VideoCodec       string
 	VideoContainer   string
+	EncodingSpeed    string
+	ValidationLevel  string
+	StrictOSMetadata bool
 	Rules            map[string]string
 	ExcludeFormats   []string
 	PDFAICCProfile   string
