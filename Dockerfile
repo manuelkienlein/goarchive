@@ -33,8 +33,12 @@ RUN --mount=type=cache,target=/root/.cache/go-build \
 
 FROM gcr.io/distroless/static-debian12:nonroot AS runtime
 
+LABEL org.opencontainers.image.source="https://github.com/manuelkienlein/goarchive" \
+      org.opencontainers.image.licenses="Apache-2.0"
+
 COPY --from=build --chown=65532:65532 /runtime/data /data
 COPY --from=build --chown=65532:65532 /out/goarchive /usr/local/bin/goarchive
+COPY --chown=65532:65532 LICENSE NOTICE /usr/share/licenses/goarchive/
 
 ENV HOME=/data
 WORKDIR /data

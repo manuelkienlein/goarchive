@@ -106,10 +106,10 @@ jobs:
             -tags=nodynamic \
             -trimpath \
             -buildvcs=false \
-            -ldflags="-s -w -X GoArchive/cmd.Version=${VERSION} -X GoArchive/cmd.Commit=${COMMIT} -X GoArchive/cmd.Date=${BUILD_DATE}" \
+            -ldflags="-s -w -X github.com/manuelkienlein/goarchive/cmd.Version=${VERSION} -X github.com/manuelkienlein/goarchive/cmd.Commit=${COMMIT} -X github.com/manuelkienlein/goarchive/cmd.Date=${BUILD_DATE}" \
             -o "${package}/${binary}" .
 
-          cp README.md .goarchive.example.yaml modernize-policy.example.yaml "$package/"
+          cp README.md LICENSE NOTICE .goarchive.example.yaml modernize-policy.example.yaml "$package/"
           source_date_epoch="$(git show -s --format=%ct HEAD)"
           find "$package" -type f -exec touch -d "@${source_date_epoch}" {} +
 
@@ -117,7 +117,7 @@ jobs:
             (
               cd "$package"
               zip -X -9 "../${archive}.zip" \
-                "$binary" README.md .goarchive.example.yaml modernize-policy.example.yaml
+                "$binary" README.md LICENSE NOTICE .goarchive.example.yaml modernize-policy.example.yaml
             )
           else
             tar \

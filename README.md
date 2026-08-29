@@ -12,6 +12,7 @@
   <img src="https://img.shields.io/badge/Go-1.26.4-00ADD8?style=flat-square&amp;logo=go&amp;logoColor=white" alt="Go 1.26.4">
   <img src="https://img.shields.io/badge/Platforms-Linux%20%7C%20macOS%20%7C%20Windows-253858?style=flat-square" alt="Linux, macOS, and Windows">
   <img src="https://img.shields.io/badge/Storage-local%20%7C%20S3-8A2BE2?style=flat-square" alt="Local and S3 repositories">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-Apache--2.0-D22128?style=flat-square" alt="Apache License 2.0"></a>
 </p>
 
 <p align="center">
@@ -216,6 +217,12 @@ go build -o ./bin/goarchive .
 Tests run in GitHub Actions on Linux, macOS, and Windows. See the
 [development documentation](docs/08.developers/01.development.md) for the
 project structure, extension points, and durable schemas.
+
+## License
+
+Copyright 2026 Manuel Kienlein. GoArchive is licensed under the
+[Apache License 2.0](LICENSE). See [NOTICE](NOTICE) for attribution information.
+Third-party components remain subject to their respective licenses.
 
 ## Maintainer
 
