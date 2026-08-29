@@ -12,6 +12,7 @@ import (
 	"image/png"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -641,8 +642,11 @@ func TestExecuteDirectoryStagesOutsideTargetAndIgnoresFinderMetadata(t *testing.
 		t.Fatalf("OS metadata was published: %v", err)
 	}
 	info, err := os.Stat(target)
-	if err != nil || info.Mode().Perm() != 0o711 {
-		t.Fatalf("target mode = %v, %v", info.Mode().Perm(), err)
+	if err != nil {
+		t.Fatalf("stat target: %v", err)
+	}
+	if runtime.GOOS != "windows" && info.Mode().Perm() != 0o711 {
+		t.Fatalf("target mode = %v, want %v", info.Mode().Perm(), os.FileMode(0o711))
 	}
 	staging, err := filepath.Glob(filepath.Join(workspace, ".goarchive-modernize-modernized-*"))
 	if err != nil || len(staging) != 0 {
