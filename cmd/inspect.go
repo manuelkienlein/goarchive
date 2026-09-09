@@ -42,29 +42,22 @@ func newInspectStatsCmd(service app.InspectionService, ui *uiOptions) *cobra.Com
 				return fmt.Errorf("inspect statistics: %w", err)
 			}
 
-			if _, err := fmt.Fprintf(
-				cmd.OutOrStdout(),
-				"files: %d\ndirectories: %d\nsymlinks: %d\nother: %d\nbytes: %d (%s)\n",
-				stats.Files,
-				stats.Directories,
-				stats.Symlinks,
-				stats.Other,
-				stats.Bytes,
-				humanBytes(stats.Bytes),
-			); err != nil {
-				return err
+			entries := []summaryEntry{
+				summaryItem("Files", stats.Files),
+				summaryItem("Directories", stats.Directories),
+				summaryItem("Symlinks", stats.Symlinks),
+				summaryItem("Other entries", stats.Other),
+				summaryItem("File data", fmt.Sprintf("%d (%s)", stats.Bytes, humanBytes(stats.Bytes))),
 			}
 			if request.Checksums {
-				if _, err := fmt.Fprintf(
-					cmd.OutOrStdout(),
-					"hashed_files: %d\nduplicate_files: %d\nduplicate_bytes: %d (%s)\n",
-					stats.HashedFiles,
-					stats.DuplicateFiles,
-					stats.DuplicateBytes,
-					humanBytes(stats.DuplicateBytes),
-				); err != nil {
-					return err
-				}
+				entries = append(entries,
+					summaryItem("Hashed files", stats.HashedFiles),
+					summaryItem("Duplicate files", stats.DuplicateFiles),
+					summaryItem("Duplicate data", fmt.Sprintf("%d (%s)", stats.DuplicateBytes, humanBytes(stats.DuplicateBytes))),
+				)
+			}
+			if err := writeSummary(cmd.OutOrStdout(), "Inspection summary", entries...); err != nil {
+				return err
 			}
 			return writeExtensionGroups(cmd, stats.ByExtension)
 		},
@@ -101,7 +94,7 @@ func newInspectFormatsCmd(service app.InspectionService, ui *uiOptions) *cobra.C
 				return formats[i].Bytes > formats[j].Bytes
 			})
 			writer := tabwriter.NewWriter(cmd.OutOrStdout(), 0, 4, 2, ' ', 0)
-			if _, err := fmt.Fprintln(writer, "FORMAT\tMEDIA TYPE\tFILES\tBYTES\tSIZE"); err != nil {
+			if _, err := fmt.Fprintln(writer, "Detected formats\n\nFORMAT\tMEDIA TYPE\tFILES\tBYTES\tSIZE"); err != nil {
 				return err
 			}
 			for _, group := range formats {
@@ -132,7 +125,7 @@ func writeExtensionGroups(cmd *cobra.Command, groups map[string]app.FileGroup) e
 	sort.Strings(extensions)
 
 	writer := tabwriter.NewWriter(cmd.OutOrStdout(), 0, 4, 2, ' ', 0)
-	if _, err := fmt.Fprintln(writer, "\nEXTENSION\tFILES\tBYTES\tSIZE"); err != nil {
+	if _, err := fmt.Fprintln(writer, "\nExtensions\n\nEXTENSION\tFILES\tBYTES\tSIZE"); err != nil {
 		return err
 	}
 	for _, extension := range extensions {

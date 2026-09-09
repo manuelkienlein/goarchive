@@ -61,38 +61,35 @@ func newModernizeScanCmd(service app.ModernizationService, currentConfig func() 
 			if err != nil {
 				return fmt.Errorf("scan modernization candidates: %w", err)
 			}
-			if _, err := fmt.Fprintf(
+			if err := writeSummary(
 				cmd.OutOrStdout(),
-				"policy: %s; profile: %s; compression: %d; video: %s/%s; encoding: %s; validation: %s; OS metadata: %s; rules: %d; exclusions: %d\nscanned: %d files, %s\ncandidates: %d files, %s\nready: %d\nunavailable: %d\ncurrent: %d\nunknown: %d\nexcluded: %d\nignored OS metadata: %d\n",
-				displayModernizePolicyName(plan.Policy.Name),
-				plan.Policy.Profile,
-				plan.Policy.CompressionLevel,
-				plan.Policy.VideoCodec,
-				plan.Policy.VideoContainer,
-				plan.Policy.EncodingSpeed,
-				plan.Policy.ValidationLevel,
-				strictMetadataLabel(plan.Policy.StrictOSMetadata),
-				len(plan.Policy.Rules),
-				len(plan.Policy.ExcludeFormats),
-				plan.ScannedFiles,
-				humanBytes(plan.ScannedBytes),
-				plan.Candidates,
-				humanBytes(plan.CandidateBytes),
-				plan.Ready,
-				plan.Unavailable,
-				plan.Current,
-				plan.Unknown,
-				plan.Excluded,
-				plan.IgnoredMetadata,
+				"Modernization scan",
+				summaryItem("Policy", displayModernizePolicyName(plan.Policy.Name)),
+				summaryItem("Profile", plan.Policy.Profile),
+				summaryItem("Compression", plan.Policy.CompressionLevel),
+				summaryItem("Video", plan.Policy.VideoCodec+"/"+plan.Policy.VideoContainer),
+				summaryItem("Encoding speed", plan.Policy.EncodingSpeed),
+				summaryItem("Validation", plan.Policy.ValidationLevel),
+				summaryItem("OS metadata", strictMetadataLabel(plan.Policy.StrictOSMetadata)),
+				summaryItem("Rules", len(plan.Policy.Rules)),
+				summaryItem("Exclusions", len(plan.Policy.ExcludeFormats)),
+				summaryItem("Scanned", fmt.Sprintf("%d files, %s", plan.ScannedFiles, humanBytes(plan.ScannedBytes))),
+				summaryItem("Candidates", fmt.Sprintf("%d files, %s", plan.Candidates, humanBytes(plan.CandidateBytes))),
+				summaryItem("Ready", plan.Ready),
+				summaryItem("Unavailable", plan.Unavailable),
+				summaryItem("Current", plan.Current),
+				summaryItem("Unknown", plan.Unknown),
+				summaryItem("Excluded", plan.Excluded),
+				summaryItem("Ignored OS metadata", plan.IgnoredMetadata),
 			); err != nil {
 				return err
 			}
 			if len(plan.Recommendations) == 0 {
-				_, err := fmt.Fprintln(cmd.OutOrStdout(), "No modernization candidates found.")
+				_, err := fmt.Fprintln(cmd.OutOrStdout(), "\nNo modernization candidates found.")
 				return err
 			}
 			writer := tabwriter.NewWriter(cmd.OutOrStdout(), 0, 4, 2, ' ', 0)
-			if _, err := fmt.Fprintln(writer, "\nTYPE\tSOURCE\tCODEC\tTARGET\tPRESET\tSAFETY\tFILES\tSIZE\tREADY"); err != nil {
+			if _, err := fmt.Fprintln(writer, "\nRecommendations\n\nTYPE\tSOURCE\tCODEC\tTARGET\tPRESET\tSAFETY\tFILES\tSIZE\tREADY"); err != nil {
 				return err
 			}
 			for _, recommendation := range plan.Recommendations {
@@ -124,11 +121,18 @@ func newModernizeScanCmd(service app.ModernizationService, currentConfig func() 
 				return err
 			}
 			for _, recommendation := range plan.Recommendations {
-				if _, err := fmt.Fprintf(cmd.OutOrStdout(), "\n%s -> %s (%s): %s\n", recommendation.SourceFormat, recommendation.TargetFormat, recommendation.Safety, recommendation.Rationale); err != nil {
+				if _, err := fmt.Fprintf(
+					cmd.OutOrStdout(),
+					"\n%s → %s  (%s)\n\n%s\n",
+					recommendation.SourceFormat,
+					recommendation.TargetFormat,
+					recommendation.Safety,
+					recommendation.Rationale,
+				); err != nil {
 					return err
 				}
 				if !recommendation.Available {
-					if _, err := fmt.Fprintf(cmd.OutOrStdout(), "  Not executable: %s.\n", strings.Join(recommendation.Missing, ", ")); err != nil {
+					if _, err := fmt.Fprintf(cmd.OutOrStdout(), "\nNot executable: %s.\n", strings.Join(recommendation.Missing, ", ")); err != nil {
 						return err
 					}
 				}
@@ -173,32 +177,30 @@ func newModernizeRunCmd(service app.ModernizationService, currentConfig func() a
 				return fmt.Errorf("run modernization: %w", err)
 			}
 			if result.Converted == 0 && result.Copied == 0 {
-				_, err = fmt.Fprintf(
+				return writeSummary(
 					cmd.OutOrStdout(),
-					"No executable modernization candidates found (skipped: %d; %s).\n",
-					result.Skipped,
-					modernizeMetadataSummary(effective.StrictOSMetadata, result.IgnoredMetadata),
+					"No executable modernization candidates found",
+					summaryItem("Skipped", result.Skipped),
+					summaryItem("OS metadata", modernizeMetadataSummary(effective.StrictOSMetadata, result.IgnoredMetadata)),
 				)
-				return err
 			}
-			_, err = fmt.Fprintf(
+			return writeSummary(
 				cmd.OutOrStdout(),
-				"Modernization completed: %d converted, %d copied unchanged, %d skipped; %s.\nInput: %s; output: %s; delta: %s.\nTiming: total %s; scan %s; staging %s; verify %s; publish %s.\nProvenance: %s\n",
-				result.Converted,
-				result.Copied,
-				result.Skipped,
-				modernizeMetadataSummary(effective.StrictOSMetadata, result.IgnoredMetadata),
-				humanBytes(result.InputBytes),
-				humanBytes(result.OutputBytes),
-				signedHumanBytes(result.BytesDelta),
-				compactDuration(result.Timings.Total),
-				compactDuration(result.Timings.Scan),
-				compactDuration(result.Timings.Stage),
-				compactDuration(result.Timings.Verify),
-				compactDuration(result.Timings.Publish),
-				result.ProvenancePath,
+				"Modernization completed",
+				summaryItem("Converted", result.Converted),
+				summaryItem("Copied unchanged", result.Copied),
+				summaryItem("Skipped", result.Skipped),
+				summaryItem("OS metadata", modernizeMetadataSummary(effective.StrictOSMetadata, result.IgnoredMetadata)),
+				summaryItem("Input", humanBytes(result.InputBytes)),
+				summaryItem("Output", humanBytes(result.OutputBytes)),
+				summaryItem("Delta", signedHumanBytes(result.BytesDelta)),
+				summaryItem("Total duration", compactDuration(result.Timings.Total)),
+				summaryItem("Scan", compactDuration(result.Timings.Scan)),
+				summaryItem("Staging", compactDuration(result.Timings.Stage)),
+				summaryItem("Verification", compactDuration(result.Timings.Verify)),
+				summaryItem("Publish", compactDuration(result.Timings.Publish)),
+				summaryItem("Provenance", result.ProvenancePath),
 			)
-			return err
 		},
 	}
 	addModernizeAnalysisFlags(command, &request, &policyFlags)

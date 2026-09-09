@@ -29,6 +29,11 @@ type uiOptions struct {
 	color      string
 }
 
+type summaryEntry struct {
+	label string
+	value string
+}
+
 func (options *uiOptions) validate() error {
 	switch options.color {
 	case "auto", "always", "never":
@@ -63,6 +68,66 @@ func isTerminal(value any) bool {
 	return ok && term.IsTerminal(int(file.Fd()))
 }
 
+// newPromptStep keeps interactive forms focused by rendering exactly one
+// input control per page. Besides making long wizards easier to scan, using a
+// single constructor makes it harder to accidentally reintroduce stacked
+// prompts when adding another option later.
+func newPromptStep(title string, field huh.Field) *huh.Group {
+	group := huh.NewGroup(field)
+	if title != "" {
+		group.Title(title)
+	}
+	return group
+}
+
+func spacedPromptTheme(base huh.Theme) huh.Theme {
+	return huh.ThemeFunc(func(isDark bool) *huh.Styles {
+		styles := base.Theme(isDark)
+		styles.Group.Title = styles.Group.Title.MarginBottom(1)
+		return styles
+	})
+}
+
+func summaryItem(label string, value any) summaryEntry {
+	return summaryEntry{label: label, value: fmt.Sprint(value)}
+}
+
+func formatSummary(entries ...summaryEntry) string {
+	labelWidth := 0
+	for _, entry := range entries {
+		labelWidth = max(labelWidth, len(entry.label)+1)
+	}
+
+	var result strings.Builder
+	for entryIndex, entry := range entries {
+		if entryIndex > 0 {
+			result.WriteByte('\n')
+		}
+		lines := strings.Split(entry.value, "\n")
+		fmt.Fprintf(&result, "%-*s  %s", labelWidth, entry.label+":", lines[0])
+		for _, line := range lines[1:] {
+			fmt.Fprintf(&result, "\n%-*s  %s", labelWidth, "", line)
+		}
+	}
+	return result.String()
+}
+
+func writeSummary(writer io.Writer, title string, entries ...summaryEntry) error {
+	if len(entries) == 0 {
+		_, err := fmt.Fprintln(writer, title)
+		return err
+	}
+	_, err := fmt.Fprintf(writer, "%s\n\n%s\n", title, formatSummary(entries...))
+	return err
+}
+
+func yesNo(value bool) string {
+	if value {
+		return "Yes"
+	}
+	return "No"
+}
+
 func runHuhForm(command *cobra.Command, options *uiOptions, form *huh.Form) error {
 	form = form.
 		WithInput(command.InOrStdin()).
@@ -70,10 +135,13 @@ func runHuhForm(command *cobra.Command, options *uiOptions, form *huh.Form) erro
 		WithAccessible(options.accessible)
 	if !options.colorEnabled(command.ErrOrStderr()) {
 		form = form.
-			WithTheme(huh.ThemeFunc(huh.ThemeBase)).
+			WithTheme(spacedPromptTheme(huh.ThemeFunc(huh.ThemeBase))).
 			WithProgramOptions(tea.WithColorProfile(colorprofile.ASCII))
-	} else if options.color == "always" {
-		form = form.WithProgramOptions(tea.WithColorProfile(colorprofile.TrueColor))
+	} else {
+		form = form.WithTheme(spacedPromptTheme(huh.ThemeFunc(huh.ThemeCharm)))
+		if options.color == "always" {
+			form = form.WithProgramOptions(tea.WithColorProfile(colorprofile.TrueColor))
+		}
 	}
 	return form.RunWithContext(command.Context())
 }

@@ -59,8 +59,12 @@ func newRestoreCmd(service app.ArchiveService, current func() appconfig.Config, 
 			if err != nil {
 				return fmt.Errorf("restore archive: %w", err)
 			}
-			_, err = fmt.Fprintf(cmd.OutOrStdout(), "Restored archive %s to %s.\n", archiveID, targetDir)
-			return err
+			return writeSummary(
+				cmd.OutOrStdout(),
+				"Restored archive "+archiveID,
+				summaryItem("Repository", repository.Name),
+				summaryItem("Destination", targetDir),
+			)
 		},
 	}
 

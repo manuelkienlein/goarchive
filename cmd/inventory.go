@@ -160,26 +160,13 @@ func newInventoryCreateCmd(service app.InventoryService, ui *uiOptions) *cobra.C
 				if err := writeInventoryCSVWithDetails(cmd.OutOrStdout(), result.Entries, options.duplicateDetails); err != nil {
 					return err
 				}
-				_, err = fmt.Fprintf(
-					cmd.ErrOrStderr(),
-					"Exported %d of %d files (%s) to stdout%s\n",
-					len(result.Entries), result.ScannedFiles, humanBytes(result.ExportedBytes),
-					inventoryErrorSummary(result.Errors, errorOutputPath),
-				)
-				return err
+				return writeInventoryCompletion(cmd.ErrOrStderr(), result, "stdout", errorOutputPath)
 			}
 
 			if err := writeInventoryCSVFile(outputPath, result.Entries, options.force, options.duplicateDetails); err != nil {
 				return err
 			}
-			_, err = fmt.Fprintf(
-				cmd.OutOrStdout(),
-				"Exported %d of %d files (%s of %s) to %s%s\n",
-				len(result.Entries), result.ScannedFiles,
-				humanBytes(result.ExportedBytes), humanBytes(result.ScannedBytes), outputPath,
-				inventoryErrorSummary(result.Errors, errorOutputPath),
-			)
-			return err
+			return writeInventoryCompletion(cmd.OutOrStdout(), result, outputPath, errorOutputPath)
 		},
 	}
 
@@ -367,14 +354,19 @@ func parseInventoryErrorMode(value string) (string, error) {
 	}
 }
 
-func inventoryErrorSummary(inventoryErrors []app.InventoryError, outputPath string) string {
-	if len(inventoryErrors) == 0 {
-		return ""
+func writeInventoryCompletion(writer io.Writer, result app.InventoryResult, outputPath, errorOutputPath string) error {
+	entries := []summaryEntry{
+		summaryItem("Files", fmt.Sprintf("%d of %d", len(result.Entries), result.ScannedFiles)),
+		summaryItem("Data", fmt.Sprintf("%s of %s", humanBytes(result.ExportedBytes), humanBytes(result.ScannedBytes))),
+		summaryItem("Destination", outputPath),
 	}
-	if outputPath == "" {
-		return fmt.Sprintf("; skipped %d path errors", len(inventoryErrors))
+	if len(result.Errors) > 0 {
+		entries = append(entries, summaryItem("Skipped path errors", len(result.Errors)))
+		if errorOutputPath != "" {
+			entries = append(entries, summaryItem("Error report", errorOutputPath))
+		}
 	}
-	return fmt.Sprintf("; skipped %d path errors (report: %s)", len(inventoryErrors), outputPath)
+	return writeSummary(writer, "Inventory exported", entries...)
 }
 
 func validateInventoryDestination(path string, force bool) error {

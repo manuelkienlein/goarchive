@@ -124,13 +124,20 @@ func newRepositoryAddCmd(service app.RepositoryService, current func() appconfig
 				}
 				return err
 			}
-			if _, err := fmt.Fprintf(cmd.OutOrStdout(), "Added repository %s to %s.\nbackend: %s\ndefault: %t\n", name, added.ConfigFile, repository.Backend, added.SetDefault); err != nil {
-				return err
+			entries := []summaryEntry{
+				summaryItem("Config file", added.ConfigFile),
+				summaryItem("Backend", repository.Backend),
+				summaryItem("Destination", repositoryDestination(repository)),
+				summaryItem("Default repository", yesNo(added.SetDefault)),
 			}
 			if initializedLocation != "" {
-				_, err = fmt.Fprintf(cmd.OutOrStdout(), "initialized: true\nid: %s\nlocation: %s\n", initializedID, initializedLocation)
+				entries = append(entries,
+					summaryItem("Initialized", "Yes"),
+					summaryItem("ID", initializedID),
+					summaryItem("Location", initializedLocation),
+				)
 			}
-			return err
+			return writeSummary(cmd.OutOrStdout(), "Added repository "+name, entries...)
 		},
 	}
 
@@ -231,8 +238,11 @@ func newRepositoryDefaultCmd(current func() appconfig.Config) *cobra.Command {
 				if err != nil {
 					return err
 				}
-				_, err = fmt.Fprintf(cmd.OutOrStdout(), "Unset default repository in %s.\n", configFile)
-				return err
+				return writeSummary(
+					cmd.OutOrStdout(),
+					"Default repository unset",
+					summaryItem("Config file", configFile),
+				)
 			}
 			if len(args) == 0 {
 				if cfg.DefaultRepository == "" {
@@ -250,8 +260,12 @@ func newRepositoryDefaultCmd(current func() appconfig.Config) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			_, err = fmt.Fprintf(cmd.OutOrStdout(), "Set default repository to %s in %s.\n", name, configFile)
-			return err
+			return writeSummary(
+				cmd.OutOrStdout(),
+				"Default repository updated",
+				summaryItem("Repository", name),
+				summaryItem("Config file", configFile),
+			)
 		},
 	}
 	command.Flags().BoolVar(&unset, "unset", false, "remove the configured default repository")
@@ -274,8 +288,12 @@ func newRepositoryRemoveCmd(current func() appconfig.Config) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			_, err = fmt.Fprintf(cmd.OutOrStdout(), "Removed repository %s from %s. Stored data was not deleted.\n", name, configFile)
-			return err
+			return writeSummary(
+				cmd.OutOrStdout(),
+				"Removed repository "+name,
+				summaryItem("Config file", configFile),
+				summaryItem("Stored data", "Retained"),
+			)
 		},
 	}
 	command.Flags().BoolVar(&unsetDefault, "unset-default", false, "unset the default when removing that repository")
@@ -325,17 +343,14 @@ func newRepositoryDeleteCmd(service app.RepositoryService, current func() appcon
 			if err != nil {
 				return fmt.Errorf("delete repository: %w", err)
 			}
-			_, err = fmt.Fprintf(
+			return writeSummary(
 				cmd.OutOrStdout(),
-				"Deleted repository data for %s at %s.\nobjects: %d\nbytes: %d (%s)\nConfiguration was retained; use repository remove %s to remove it.\n",
-				name,
-				request.Location,
-				deleted.Objects,
-				deleted.Bytes,
-				humanBytes(deleted.Bytes),
-				name,
+				"Deleted repository data for "+name,
+				summaryItem("Location", request.Location),
+				summaryItem("Objects", deleted.Objects),
+				summaryItem("Deleted data", fmt.Sprintf("%d (%s)", deleted.Bytes, humanBytes(deleted.Bytes))),
+				summaryItem("Configuration", "Retained; run `goarchive repository remove "+name+"` to remove it"),
 			)
-			return err
 		},
 	}
 	command.Flags().BoolVar(&confirmed, "yes", false, "confirm permanent repository deletion")

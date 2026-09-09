@@ -41,7 +41,7 @@ func newModernizePolicyListCmd(currentConfig func() appconfig.Config) *cobra.Com
 			}
 
 			writer := tabwriter.NewWriter(cmd.OutOrStdout(), 0, 4, 2, ' ', 0)
-			if _, err := fmt.Fprintln(writer, "NAME\tDEFAULT\tEXTENDS\tCOMPRESSION\tVIDEO\tRULES\tEXCLUSIONS\tSTRICT_PDFA"); err != nil {
+			if _, err := fmt.Fprintln(writer, "Modernization policies\n\nNAME\tDEFAULT\tEXTENDS\tCOMPRESSION\tVIDEO\tRULES\tEXCLUSIONS\tSTRICT PDF/A"); err != nil {
 				return err
 			}
 			for _, name := range sortedModernizePolicyNames(catalog.Policies) {
@@ -53,9 +53,13 @@ func newModernizePolicyListCmd(currentConfig func() appconfig.Config) *cobra.Com
 				if name == catalog.DefaultPolicy {
 					isDefault = "*"
 				}
+				strictPDFA := "no"
+				if policy.StrictPDFA {
+					strictPDFA = "yes"
+				}
 				if _, err := fmt.Fprintf(
 					writer,
-					"%s\t%s\t%s\t%d\t%s/%s\t%d\t%d\t%t\n",
+					"%s\t%s\t%s\t%d\t%s/%s\t%d\t%d\t%s\n",
 					name,
 					isDefault,
 					policy.Extends,
@@ -64,7 +68,7 @@ func newModernizePolicyListCmd(currentConfig func() appconfig.Config) *cobra.Com
 					policy.VideoContainer,
 					len(policy.Rules),
 					len(policy.ExcludeFormats),
-					policy.StrictPDFA,
+					strictPDFA,
 				); err != nil {
 					return err
 				}
@@ -100,36 +104,27 @@ func newModernizePolicyShowCmd(currentConfig func() appconfig.Config) *cobra.Com
 			if iccProfile == "" {
 				iccProfile = "automatic"
 			}
-			if _, err := fmt.Fprintf(
-				cmd.OutOrStdout(),
-				"name: %s\nsource: %s\ndefault: %t\nextends: %s\ncompression_level: %d\nvideo_codec: %s\nvideo_container: %s\nstrict_pdfa: %t\npdfa_icc_profile: %s\nrules: %d\nexclude_formats: %d\n",
-				name,
-				source,
-				name == catalog.DefaultPolicy,
-				policy.Extends,
-				policy.CompressionLevel,
-				policy.VideoCodec,
-				policy.VideoContainer,
-				policy.StrictPDFA,
-				iccProfile,
-				len(policy.Rules),
-				len(policy.ExcludeFormats),
-			); err != nil {
-				return err
+			entries := []summaryEntry{
+				summaryItem("Source", source),
+				summaryItem("Default policy", yesNo(name == catalog.DefaultPolicy)),
+				summaryItem("Extends", policy.Extends),
+				summaryItem("Compression level", policy.CompressionLevel),
+				summaryItem("Video codec", policy.VideoCodec),
+				summaryItem("Video container", policy.VideoContainer),
+				summaryItem("Strict PDF/A", yesNo(policy.StrictPDFA)),
+				summaryItem("PDF/A ICC profile", iccProfile),
 			}
+			var rules []string
 			for _, rule := range sortedModernizeRules(policy.Rules) {
-				if _, err := fmt.Fprintf(cmd.OutOrStdout(), "rule.%s: %s\n", rule, policy.Rules[rule]); err != nil {
-					return err
-				}
+				rules = append(rules, rule+" → "+policy.Rules[rule])
 			}
 			exclusions := append([]string(nil), policy.ExcludeFormats...)
 			sort.Strings(exclusions)
-			for _, format := range exclusions {
-				if _, err := fmt.Fprintf(cmd.OutOrStdout(), "exclude_format: %s\n", format); err != nil {
-					return err
-				}
-			}
-			return nil
+			entries = append(entries,
+				summaryItem(fmt.Sprintf("Rules (%d)", len(rules)), fallback(strings.Join(rules, "\n"), "None")),
+				summaryItem(fmt.Sprintf("Excluded formats (%d)", len(exclusions)), fallback(strings.Join(exclusions, "\n"), "None")),
+			)
+			return writeSummary(cmd.OutOrStdout(), "Modernization policy "+name, entries...)
 		},
 	}
 	command.Flags().StringVar(&policyFile, "policy-file", "", "versioned YAML policy catalog instead of the application config")
@@ -151,15 +146,14 @@ func newModernizePolicyValidateCmd() *cobra.Command {
 			if defaultPolicy == "" {
 				defaultPolicy = "none"
 			}
-			_, err = fmt.Fprintf(
+			return writeSummary(
 				cmd.OutOrStdout(),
-				"Policy catalog is valid.\nfile: %s\nschema_version: %d\ndefault_policy: %s\npolicies: %d\n",
-				resolvedPath,
-				catalog.SchemaVersion,
-				defaultPolicy,
-				len(catalog.Policies),
+				"Policy catalog is valid",
+				summaryItem("File", resolvedPath),
+				summaryItem("Schema version", catalog.SchemaVersion),
+				summaryItem("Default policy", defaultPolicy),
+				summaryItem("Policies", len(catalog.Policies)),
 			)
-			return err
 		},
 	}
 }

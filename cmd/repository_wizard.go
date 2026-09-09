@@ -40,15 +40,19 @@ func runRepositoryWizard(command *cobra.Command, options *repositoryAddOptions, 
 	}
 
 	form := huh.NewForm(
-		huh.NewGroup(
+		newPromptStep("Add repository",
 			huh.NewInput().
 				Title("Repository name").
 				Description("Used in commands and in the YAML configuration.").
 				Value(&name).
 				Validate(notEmpty("repository name")),
+		),
+		newPromptStep("Add repository",
 			huh.NewInput().
 				Title("Description (optional)").
 				Value(&options.description),
+		),
+		newPromptStep("Add repository",
 			huh.NewSelect[string]().
 				Title("Storage provider").
 				Options(
@@ -58,35 +62,35 @@ func runRepositoryWizard(command *cobra.Command, options *repositoryAddOptions, 
 					huh.NewOption("Custom S3-compatible storage", providerCustom),
 				).
 				Value(&provider),
-		).Title("Add repository"),
-		huh.NewGroup(
+		),
+		newPromptStep("Local storage",
 			huh.NewInput().
 				Title("Repository path").
 				Description("Relative paths are resolved from the configuration file.").
 				Value(&options.path).
 				Validate(notEmpty("repository path")),
-		).Title("Local storage").WithHideFunc(func() bool { return provider != providerLocal }),
-		huh.NewGroup(
+		).WithHideFunc(func() bool { return provider != providerLocal }),
+		newPromptStep("S3 storage",
 			huh.NewInput().
 				Title("Bucket").
+				Description("Credentials come from the standard AWS credential chain and are never written to the config.").
 				Value(&options.bucket).
 				Validate(notEmpty("bucket")),
+		).WithHideFunc(func() bool { return provider == providerLocal }),
+		newPromptStep("S3 storage",
 			huh.NewInput().
 				Title("Object prefix (optional)").
 				Description("Keeps GoArchive data below one bucket prefix.").
 				Value(&options.prefix),
-			huh.NewNote().
-				Title("Credentials").
-				Description("Credentials are read from AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY or the standard AWS credential chain; they are never written to the config."),
-		).Title("S3 storage").WithHideFunc(func() bool { return provider == providerLocal }),
-		huh.NewGroup(
+		).WithHideFunc(func() bool { return provider == providerLocal }),
+		newPromptStep("Amazon S3",
 			huh.NewInput().
 				Title("AWS region").
 				Placeholder("eu-central-1").
 				Value(&options.region).
 				Validate(notEmpty("AWS region")),
-		).Title("Amazon S3").WithHideFunc(func() bool { return provider != providerAWS }),
-		huh.NewGroup(
+		).WithHideFunc(func() bool { return provider != providerAWS }),
+		newPromptStep("Hetzner Object Storage",
 			huh.NewSelect[string]().
 				Title("Hetzner location").
 				Options(
@@ -95,23 +99,27 @@ func runRepositoryWizard(command *cobra.Command, options *repositoryAddOptions, 
 					huh.NewOption("Helsinki (hel1)", "hel1"),
 				).
 				Value(&options.region),
-		).Title("Hetzner Object Storage").WithHideFunc(func() bool { return provider != providerHetzner }),
-		huh.NewGroup(
+		).WithHideFunc(func() bool { return provider != providerHetzner }),
+		newPromptStep("Custom S3 provider",
 			huh.NewInput().
 				Title("Region").
 				Description("Optional for providers that do not require a region.").
 				Value(&options.region),
+		).WithHideFunc(func() bool { return provider != providerCustom }),
+		newPromptStep("Custom S3 provider",
 			huh.NewInput().
 				Title("S3 endpoint").
 				Placeholder("https://s3.example.com").
 				Value(&options.endpoint).
 				Validate(notEmpty("S3 endpoint")),
+		).WithHideFunc(func() bool { return provider != providerCustom }),
+		newPromptStep("Custom S3 provider",
 			huh.NewConfirm().
 				Title("Use path-style addressing?").
 				Description("Enable this only when your provider requires bucket names in the URL path.").
 				Value(&options.pathStyle),
-		).Title("Custom S3 provider").WithHideFunc(func() bool { return provider != providerCustom }),
-		huh.NewGroup(
+		).WithHideFunc(func() bool { return provider != providerCustom }),
+		newPromptStep("Archive settings",
 			huh.NewSelect[string]().
 				Title("Compression").
 				Options(
@@ -119,6 +127,8 @@ func runRepositoryWizard(command *cobra.Command, options *repositoryAddOptions, 
 					huh.NewOption("Store without compression", "store"),
 				).
 				Value(&options.compression),
+		),
+		newPromptStep("Archive settings",
 			huh.NewSelect[int]().
 				Title("Compression level").
 				Description("Used for Deflate compression.").
@@ -129,31 +139,35 @@ func runRepositoryWizard(command *cobra.Command, options *repositoryAddOptions, 
 					huh.NewOption("Go default (-1)", -1),
 				).
 				Value(&options.compressionLevel),
+		),
+		newPromptStep("Archive settings",
 			huh.NewInput().
 				Title("Target part size").
 				Description("Examples: 512MiB, 1GiB, 4GiB").
 				Value(&options.partSize).
 				Validate(notEmpty("part size")),
+		),
+		newPromptStep("Archive settings",
 			huh.NewConfirm().
 				Title("Initialize and validate the repository now?").
 				Value(&options.initialize),
+		),
+		newPromptStep("Archive settings",
 			huh.NewConfirm().
 				Title("Make this the default repository?").
 				Value(&options.setDefault),
-		).Title("Archive settings"),
-		huh.NewGroup(
-			huh.NewNote().
-				Title("Review").
+		),
+		newPromptStep("Confirm",
+			huh.NewConfirm().
+				Title("Add this repository?").
 				DescriptionFunc(func() string {
 					applyRepositoryProvider(options, provider)
 					return repositoryWizardSummary(name, *options)
-				}, &provider),
-			huh.NewConfirm().
-				Title("Add this repository?").
+				}, []any{&name, &provider, options}).
 				Affirmative("Add repository").
 				Negative("Cancel").
 				Value(&confirmed),
-		).Title("Confirm"),
+		),
 	)
 
 	if err := runHuhForm(command, ui, form); err != nil {
@@ -212,18 +226,20 @@ func repositoryWizardSummary(name string, options repositoryAddOptions) string {
 			destination += "/" + options.prefix
 		}
 	}
-	lines := []string{
-		"Name: " + strings.TrimSpace(name),
-		"Backend: " + options.backend,
-		"Destination: " + destination,
-		"Compression: " + options.compression,
-		fmt.Sprintf("Compression level: %d", options.compressionLevel),
-		"Part size: " + options.partSize,
-		fmt.Sprintf("Initialize now: %t", options.initialize),
-		fmt.Sprintf("Set as default: %t", options.setDefault),
+	entries := []summaryEntry{
+		summaryItem("Name", strings.TrimSpace(name)),
+		summaryItem("Backend", options.backend),
+		summaryItem("Destination", destination),
 	}
 	if options.endpoint != "" {
-		lines = append(lines, "Endpoint: "+options.endpoint)
+		entries = append(entries, summaryItem("Endpoint", options.endpoint))
 	}
-	return strings.Join(lines, "\n")
+	entries = append(entries,
+		summaryItem("Compression", options.compression),
+		summaryItem("Compression level", options.compressionLevel),
+		summaryItem("Part size", options.partSize),
+		summaryItem("Initialize now", yesNo(options.initialize)),
+		summaryItem("Default repository", yesNo(options.setDefault)),
+	)
+	return formatSummary(entries...)
 }

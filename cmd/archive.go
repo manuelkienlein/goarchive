@@ -73,16 +73,13 @@ func newArchiveDeleteCmd(service app.ArchiveService, current func() appconfig.Co
 			if err != nil {
 				return fmt.Errorf("delete archive: %w", err)
 			}
-			_, err = fmt.Fprintf(
+			return writeSummary(
 				cmd.OutOrStdout(),
-				"Deleted archive %s from repository %s.\nartifacts: %d\nartifact_bytes: %d (%s)\n",
-				archiveID,
-				repository.Name,
-				deleted.Artifacts,
-				deleted.ArtifactBytes,
-				humanBytes(deleted.ArtifactBytes),
+				"Deleted archive "+archiveID,
+				summaryItem("Repository", repository.Name),
+				summaryItem("Artifacts", deleted.Artifacts),
+				summaryItem("Artifact data", fmt.Sprintf("%d (%s)", deleted.ArtifactBytes, humanBytes(deleted.ArtifactBytes))),
 			)
-			return err
 		},
 	}
 	command.Flags().BoolVar(&confirmed, "yes", false, "confirm permanent archive deletion")
@@ -134,22 +131,18 @@ func newArchiveCreateCmd(service app.ArchiveService, current func() appconfig.Co
 				artifactBytes += artifact.Size
 			}
 
-			_, err = fmt.Fprintf(
+			return writeSummary(
 				cmd.OutOrStdout(),
-				"Created archive %s in repository %s.\nfiles: %d\ndirectories: %d\nsymlinks: %d\nbytes: %d (%s)\nartifacts: %d\nartifact_bytes: %d (%s)\nduration: %s\n",
-				created.ArchiveID,
-				repository.Name,
-				created.Statistics.Files,
-				created.Statistics.Directories,
-				created.Statistics.Symlinks,
-				created.Statistics.Bytes,
-				humanBytes(created.Statistics.Bytes),
-				len(created.Artifacts),
-				artifactBytes,
-				humanBytes(artifactBytes),
-				archiveSummaryDuration(elapsed),
+				"Created archive "+created.ArchiveID,
+				summaryItem("Repository", repository.Name),
+				summaryItem("Files", created.Statistics.Files),
+				summaryItem("Directories", created.Statistics.Directories),
+				summaryItem("Symlinks", created.Statistics.Symlinks),
+				summaryItem("Source data", fmt.Sprintf("%d (%s)", created.Statistics.Bytes, humanBytes(created.Statistics.Bytes))),
+				summaryItem("Artifacts", len(created.Artifacts)),
+				summaryItem("Artifact data", fmt.Sprintf("%d (%s)", artifactBytes, humanBytes(artifactBytes))),
+				summaryItem("Duration", archiveSummaryDuration(elapsed)),
 			)
-			return err
 		},
 	}
 	command.Flags().StringVar(&name, "name", "", "human-readable archive name")
@@ -189,7 +182,7 @@ func newArchiveListCmd(service app.ArchiveService, current func() appconfig.Conf
 			})
 
 			writer := tabwriter.NewWriter(cmd.OutOrStdout(), 0, 4, 2, ' ', 0)
-			if _, err := fmt.Fprintln(writer, "ARCHIVE ID\tNAME\tCREATED\tFILES\tBYTES\tSIZE"); err != nil {
+			if _, err := fmt.Fprintln(writer, "Archives\n\nARCHIVE ID\tNAME\tCREATED\tFILES\tBYTES\tSIZE"); err != nil {
 				return err
 			}
 			for _, archive := range archives {
@@ -250,18 +243,14 @@ func newArchiveVerifyCmd(service app.ArchiveService, current func() appconfig.Co
 			if err != nil {
 				return fmt.Errorf("verify archive: %w", err)
 			}
-			_, err = fmt.Fprintf(
+			return writeSummary(
 				cmd.OutOrStdout(),
-				"Archive %s is valid.\nartifacts: %d\nartifact_bytes: %d (%s)\nfiles: %d\nfile_bytes: %d (%s)\n",
-				archiveID,
-				result.Artifacts,
-				result.ArtifactBytes,
-				humanBytes(result.ArtifactBytes),
-				result.Files,
-				result.FileBytes,
-				humanBytes(result.FileBytes),
+				"Archive "+archiveID+" is valid",
+				summaryItem("Artifacts", result.Artifacts),
+				summaryItem("Artifact data", fmt.Sprintf("%d (%s)", result.ArtifactBytes, humanBytes(result.ArtifactBytes))),
+				summaryItem("Files", result.Files),
+				summaryItem("File data", fmt.Sprintf("%d (%s)", result.FileBytes, humanBytes(result.FileBytes))),
 			)
-			return err
 		},
 	}
 	command.Flags().BoolVar(&artifactsOnly, "artifacts-only", false, "verify stored ZIP artifacts without reading their file contents")

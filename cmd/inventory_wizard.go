@@ -49,7 +49,7 @@ func runInventoryWizard(command *cobra.Command, ui *uiOptions, options *inventor
 	confirmed := true
 
 	form := huh.NewForm(
-		huh.NewGroup(
+		newPromptStep("Inventory sources",
 			huh.NewFilePicker().
 				Title("Source").
 				Description("Enter/right: open · Backspace/left: parent · Space: select file or directory.").
@@ -60,51 +60,71 @@ func runInventoryWizard(command *cobra.Command, ui *uiOptions, options *inventor
 				Picking(true).
 				Value(&primarySource).
 				Validate(validateExistingSource),
+		),
+		newPromptStep("Inventory sources",
 			huh.NewText().
 				Title("Additional sources (optional)").
 				Description("Enter one path per line.").
 				Lines(3).
 				Value(&additionalSources).
 				Validate(validateAdditionalSources),
-		).Title("Inventory sources"),
-		huh.NewGroup(
+		),
+		newPromptStep("Filters",
 			huh.NewInput().
 				Title("Include file types (optional)").
 				Description("Comma-separated, for example png, image/jpeg, pdf.").
 				Value(&includeTypeFilter),
+		),
+		newPromptStep("Filters",
 			huh.NewInput().
 				Title("Exclude file types (optional)").
 				Description("Exclusions override included types.").
 				Value(&excludeTypeFilter),
+		),
+		newPromptStep("Filters",
 			huh.NewInput().
 				Title("Exclude directories (optional)").
 				Description("Comma-separated names or relative path patterns, for example node_modules, cache/*.").
 				Value(&excludeDirectoryFilter),
+		),
+		newPromptStep("Filters",
 			huh.NewInput().
 				Title("Include paths (optional)").
 				Description("Root-relative globs; ** crosses directories, for example photos/**/*.png.").
 				Value(&includePathFilter),
+		),
+		newPromptStep("Filters",
 			huh.NewInput().
 				Title("Exclude paths (optional)").
 				Description("Root-relative globs; exclusions override inclusions.").
 				Value(&excludePathFilter),
+		),
+		newPromptStep("Filters",
 			huh.NewInput().
 				Title("Exclude file names (optional)").
 				Description("Comma-separated name globs, for example *.tmp, .DS_Store.").
 				Value(&excludeNameFilter),
+		),
+		newPromptStep("Filters",
 			huh.NewInput().
 				Title("Additional ignore files (optional)").
 				Description("Comma-separated paths, for example .gitignore, .archiveignore.").
 				Value(&ignoreFileFilter),
+		),
+		newPromptStep("Filters",
 			huh.NewInput().
 				Title("Minimum size (optional)").
 				Description("Examples: 10MB, 10MiB.").
 				Value(&options.minimumSize).
 				Validate(validateInventorySize),
+		),
+		newPromptStep("Filters",
 			huh.NewInput().
 				Title("Maximum size (optional)").
 				Value(&options.maximumSize).
 				Validate(validateInventorySize),
+		),
+		newPromptStep("Filters",
 			huh.NewSelect[string]().
 				Title("Duplicate filter").
 				Options(
@@ -113,10 +133,14 @@ func runInventoryWizard(command *cobra.Command, ui *uiOptions, options *inventor
 					huh.NewOption("Unique files only", "unique"),
 				).
 				Value(&duplicateMode),
+		),
+		newPromptStep("Filters",
 			huh.NewConfirm().
 				Title("Add duplicate cleanup details?").
 				Description("Adds group, wasted bytes, oldest/newest copy, and a keeper recommendation.").
 				Value(&options.duplicateDetails),
+		),
+		newPromptStep("Filters",
 			huh.NewMultiSelect[string]().
 				Title("Traversal options").
 				Description("Space toggles an option; both options may be combined.").
@@ -127,6 +151,8 @@ func runInventoryWizard(command *cobra.Command, ui *uiOptions, options *inventor
 				Value(&traversalOptions).
 				Filterable(false).
 				Height(4),
+		),
+		newPromptStep("Filters",
 			huh.NewSelect[string]().
 				Title("Unreadable paths").
 				Description("Fail stops immediately; skip continues and records each error.").
@@ -135,46 +161,51 @@ func runInventoryWizard(command *cobra.Command, ui *uiOptions, options *inventor
 					huh.NewOption("Skip and continue", "skip"),
 				).
 				Value(&errorMode),
-		).Title("Filters"),
-		huh.NewGroup(
+		),
+		newPromptStep("Export",
 			huh.NewInput().
 				Title("CSV output").
 				Value(&options.output).
 				Validate(validateInventoryOutput),
+		),
+		newPromptStep("Export",
 			huh.NewInput().
 				Title("Skipped-error CSV (optional)").
 				Description("Used with 'Skip and continue'; contains path, operation, and error.").
 				Value(&options.errorOutput).
 				Validate(validateInventoryOptionalOutput),
-			huh.NewNote().
-				Title("Review").
-				DescriptionFunc(func() string {
-					paths := append([]string{primarySource}, splitSourcePaths(additionalSources)...)
-					return fmt.Sprintf(
-						"Sources:\n  %s\nInclude types: %s\nExclude types: %s\nExclude directories: %s\nInclude paths: %s\nExclude paths: %s\nExclude names: %s\nIgnore rules: %s\nSize: %s\nDuplicates: %s\nDuplicate details: %t\nTraversal: %s\nErrors: %s\nOutput: %s%s",
-						strings.Join(paths, "\n  "),
-						fallback(strings.TrimSpace(includeTypeFilter), "all"),
-						fallback(strings.TrimSpace(excludeTypeFilter), "none"),
-						fallback(strings.TrimSpace(excludeDirectoryFilter), "none"),
-						fallback(strings.TrimSpace(includePathFilter), "all"),
-						fallback(strings.TrimSpace(excludePathFilter), "none"),
-						fallback(strings.TrimSpace(excludeNameFilter), "none"),
-						inventoryIgnoreSummary(ignoreFileFilter),
-						inventorySizeSummary(options.minimumSize, options.maximumSize),
-						duplicateMode,
-						options.duplicateDetails,
-						inventoryTraversalSummary(traversalOptions),
-						inventoryWizardErrorSummary(errorMode, options.errorOutput),
-						options.output,
-						inventoryOverwriteNote(options.output),
-					)
-				}, &primarySource),
+		),
+		newPromptStep("Export",
 			huh.NewConfirm().
 				Title("Create this inventory?").
+				DescriptionFunc(func() string {
+					paths := append([]string{primarySource}, splitSourcePaths(additionalSources)...)
+					return formatSummary(
+						summaryItem("Sources", strings.Join(paths, "\n")),
+						summaryItem("Include types", fallback(strings.TrimSpace(includeTypeFilter), "All")),
+						summaryItem("Exclude types", fallback(strings.TrimSpace(excludeTypeFilter), "None")),
+						summaryItem("Exclude directories", fallback(strings.TrimSpace(excludeDirectoryFilter), "None")),
+						summaryItem("Include paths", fallback(strings.TrimSpace(includePathFilter), "All")),
+						summaryItem("Exclude paths", fallback(strings.TrimSpace(excludePathFilter), "None")),
+						summaryItem("Exclude names", fallback(strings.TrimSpace(excludeNameFilter), "None")),
+						summaryItem("Ignore rules", inventoryIgnoreSummary(ignoreFileFilter)),
+						summaryItem("Size", inventorySizeSummary(options.minimumSize, options.maximumSize)),
+						summaryItem("Duplicates", inventoryDuplicateSummary(duplicateMode)),
+						summaryItem("Duplicate details", yesNo(options.duplicateDetails)),
+						summaryItem("Traversal", inventoryTraversalSummary(traversalOptions)),
+						summaryItem("Unreadable paths", inventoryWizardErrorSummary(errorMode, options.errorOutput)),
+						summaryItem("Output", options.output+inventoryOverwriteNote(options.output)),
+					)
+				}, []any{
+					&primarySource, &additionalSources,
+					&includeTypeFilter, &excludeTypeFilter, &excludeDirectoryFilter,
+					&includePathFilter, &excludePathFilter, &excludeNameFilter, &ignoreFileFilter,
+					&duplicateMode, &traversalOptions, &errorMode, options,
+				}).
 				Affirmative("Create CSV").
 				Negative("Cancel").
 				Value(&confirmed),
-		).Title("Export"),
+		),
 	).WithKeyMap(inventoryFilePickerKeyMap())
 	if err := runHuhForm(command, ui, form); err != nil {
 		return nil, fmt.Errorf("inventory setup: %w", err)
@@ -263,9 +294,20 @@ func inventoryTraversalSummary(selected []string) string {
 		}
 	}
 	if len(labels) == 0 {
-		return "default"
+		return "Default"
 	}
 	return strings.Join(labels, ", ")
+}
+
+func inventoryDuplicateSummary(mode string) string {
+	switch mode {
+	case "duplicates":
+		return "Duplicates only"
+	case "unique":
+		return "Unique files only"
+	default:
+		return "All files"
+	}
 }
 
 func validateInventorySize(value string) error {
@@ -315,7 +357,7 @@ func inventorySizeSummary(minimum, maximum string) string {
 	case maximum != "":
 		return "at most " + maximum
 	default:
-		return "all"
+		return "All"
 	}
 }
 
@@ -328,17 +370,17 @@ func inventoryOverwriteNote(path string) string {
 
 func inventoryIgnoreSummary(ignoreFiles string) string {
 	if ignoreFiles = strings.TrimSpace(ignoreFiles); ignoreFiles == "" {
-		return "none"
+		return "None"
 	}
 	return ignoreFiles
 }
 
 func inventoryWizardErrorSummary(mode, output string) string {
 	if mode != "skip" {
-		return "stop on first error"
+		return "Stop on first error"
 	}
 	if output = strings.TrimSpace(output); output != "" {
-		return "skip; report " + output
+		return "Skip; report " + output
 	}
-	return "skip; no report file"
+	return "Skip; no report file"
 }

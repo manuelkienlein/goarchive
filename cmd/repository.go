@@ -53,15 +53,13 @@ func newRepositoryInitCmd(service app.RepositoryService, current func() appconfi
 			if err != nil {
 				return fmt.Errorf("initialize repository: %w", err)
 			}
-			_, err = fmt.Fprintf(
+			return writeSummary(
 				cmd.OutOrStdout(),
-				"Initialized repository %s.\nid: %s\nlocation: %s\ncreated_at: %s\n",
-				metadata.Name,
-				metadata.ID,
-				request.Location,
-				metadata.CreatedAt.Format("2006-01-02T15:04:05Z07:00"),
+				"Initialized repository "+metadata.Name,
+				summaryItem("ID", metadata.ID),
+				summaryItem("Location", request.Location),
+				summaryItem("Created", metadata.CreatedAt.Format("2006-01-02T15:04:05Z07:00")),
 			)
-			return err
 		},
 	}
 }
@@ -88,18 +86,16 @@ func newRepositoryCheckCmd(service app.RepositoryService, current func() appconf
 			if err != nil {
 				return fmt.Errorf("check repository: %w", err)
 			}
-			_, err = fmt.Fprintf(
+			return writeSummary(
 				cmd.OutOrStdout(),
-				"status: ok\nname: %s\nid: %s\nlocation: %s\nschema_version: %d\nobjects: %d\nbytes: %d (%s)\n",
-				status.Metadata.Name,
-				status.Metadata.ID,
-				request.Location,
-				status.Metadata.SchemaVersion,
-				status.Objects,
-				status.Bytes,
-				humanBytes(status.Bytes),
+				"Repository check passed",
+				summaryItem("Name", status.Metadata.Name),
+				summaryItem("ID", status.Metadata.ID),
+				summaryItem("Location", request.Location),
+				summaryItem("Schema version", status.Metadata.SchemaVersion),
+				summaryItem("Objects", status.Objects),
+				summaryItem("Stored data", fmt.Sprintf("%d (%s)", status.Bytes, humanBytes(status.Bytes))),
 			)
-			return err
 		},
 	}
 }
@@ -123,7 +119,7 @@ func newRepositoryListCmd(current func() appconfig.Config) *cobra.Command {
 			sort.Strings(names)
 
 			writer := tabwriter.NewWriter(cmd.OutOrStdout(), 0, 4, 2, ' ', 0)
-			if _, err := fmt.Fprintln(writer, "NAME\tBACKEND\tDESTINATION\tDEFAULT"); err != nil {
+			if _, err := fmt.Fprintln(writer, "Repositories\n\nNAME\tBACKEND\tDESTINATION\tDEFAULT"); err != nil {
 				return err
 			}
 			for _, name := range names {
@@ -152,19 +148,17 @@ func newRepositoryShowCmd(current func() appconfig.Config) *cobra.Command {
 				return err
 			}
 
-			_, err = fmt.Fprintf(
+			return writeSummary(
 				cmd.OutOrStdout(),
-				"name: %s\ndescription: %s\nbackend: %s\ndestination: %s\narchive_format: %s\ncompression: %s\ncompression_level: %d\npart_size: %s\n",
-				name,
-				repository.Description,
-				repository.Backend,
-				repositoryDestination(repository),
-				repository.Archive.Format,
-				repository.Archive.Compression,
-				repository.Archive.Level,
-				repository.Archive.PartSize,
+				"Repository "+name,
+				summaryItem("Description", fallback(repository.Description, "—")),
+				summaryItem("Backend", repository.Backend),
+				summaryItem("Destination", repositoryDestination(repository)),
+				summaryItem("Archive format", repository.Archive.Format),
+				summaryItem("Compression", repository.Archive.Compression),
+				summaryItem("Compression level", repository.Archive.Level),
+				summaryItem("Part size", repository.Archive.PartSize),
 			)
-			return err
 		},
 	}
 }

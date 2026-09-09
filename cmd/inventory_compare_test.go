@@ -59,9 +59,9 @@ func TestInventoryCompareCommandWritesCentralChangeCSV(t *testing.T) {
 			t.Errorf("count[%s] = %d, want %d", change, counts[change], want)
 		}
 	}
-	if !strings.Contains(stderr.String(), "added=3") || !strings.Contains(stderr.String(), "moved=1") {
-		t.Errorf("stderr = %q", stderr.String())
-	}
+	requireSummaryValue(t, stderr.String(), "Added", "3")
+	requireSummaryValue(t, stderr.String(), "Moved", "1")
+	requireSummaryValue(t, stderr.String(), "Exported rows", "9")
 }
 
 func TestInventoryCompareCommandFiltersChangesAndWritesFile(t *testing.T) {

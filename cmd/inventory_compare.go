@@ -74,16 +74,14 @@ func newInventoryCompareCmd() *cobra.Command {
 				if err := writeInventoryComparisonCSV(cmd.OutOrStdout(), differences); err != nil {
 					return err
 				}
-				_, err = fmt.Fprintln(cmd.ErrOrStderr(), inventoryComparisonSummary(result, len(differences), "stdout"))
-				return err
+				return writeInventoryComparisonSummary(cmd.ErrOrStderr(), result, len(differences), "stdout")
 			}
 			if err := writeInventoryOutputFile(outputPath, options.force, func(writer io.Writer) error {
 				return writeInventoryComparisonCSV(writer, differences)
 			}); err != nil {
 				return err
 			}
-			_, err = fmt.Fprintln(cmd.OutOrStdout(), inventoryComparisonSummary(result, len(differences), outputPath))
-			return err
+			return writeInventoryComparisonSummary(cmd.OutOrStdout(), result, len(differences), outputPath)
 		},
 	}
 	flags := command.Flags()
@@ -262,19 +260,26 @@ func filterInventoryDifferences(
 	return result
 }
 
-func inventoryComparisonSummary(result inventorycompare.Result, exported int, destination string) string {
-	return fmt.Sprintf(
-		"Compared inventories: added=%d, removed=%d, modified=%d, moved=%d, duplicate changes=%d; exported %d rows to %s",
-		result.Counts[inventorycompare.ChangeAdded],
-		result.Counts[inventorycompare.ChangeRemoved],
-		result.Counts[inventorycompare.ChangeModified],
-		result.Counts[inventorycompare.ChangeMoved],
-		result.Counts[inventorycompare.ChangeDuplicateCreated]+
-			result.Counts[inventorycompare.ChangeDuplicateRemoved]+
-			result.Counts[inventorycompare.ChangeDuplicateCopiesAdded]+
-			result.Counts[inventorycompare.ChangeDuplicateCopiesRemoved],
-		exported,
-		destination,
+func writeInventoryComparisonSummary(
+	writer io.Writer,
+	result inventorycompare.Result,
+	exported int,
+	destination string,
+) error {
+	duplicateChanges := result.Counts[inventorycompare.ChangeDuplicateCreated] +
+		result.Counts[inventorycompare.ChangeDuplicateRemoved] +
+		result.Counts[inventorycompare.ChangeDuplicateCopiesAdded] +
+		result.Counts[inventorycompare.ChangeDuplicateCopiesRemoved]
+	return writeSummary(
+		writer,
+		"Inventories compared",
+		summaryItem("Added", result.Counts[inventorycompare.ChangeAdded]),
+		summaryItem("Removed", result.Counts[inventorycompare.ChangeRemoved]),
+		summaryItem("Modified", result.Counts[inventorycompare.ChangeModified]),
+		summaryItem("Moved", result.Counts[inventorycompare.ChangeMoved]),
+		summaryItem("Duplicate changes", duplicateChanges),
+		summaryItem("Exported rows", exported),
+		summaryItem("Destination", destination),
 	)
 }
 

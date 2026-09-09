@@ -39,7 +39,7 @@ func runArchiveCreateWizard(
 	additionalSources := ""
 	confirmed := true
 	form := huh.NewForm(
-		huh.NewGroup(
+		newPromptStep("Create archive",
 			huh.NewFilePicker().
 				Title("Primary source").
 				Description("Select a file or directory to archive.").
@@ -50,6 +50,8 @@ func runArchiveCreateWizard(
 				Picking(true).
 				Value(&primarySource).
 				Validate(validateExistingSource),
+		),
+		newPromptStep("Create archive",
 			huh.NewText().
 				Title("Additional sources (optional)").
 				Description("Enter one path per line.").
@@ -57,28 +59,27 @@ func runArchiveCreateWizard(
 				Lines(4).
 				Value(&additionalSources).
 				Validate(validateAdditionalSources),
+		),
+		newPromptStep("Create archive",
 			huh.NewInput().
 				Title("Archive name (optional)").
 				Value(name),
-		).Title("Create archive"),
-		huh.NewGroup(
-			huh.NewNote().
-				Title("Review").
-				DescriptionFunc(func() string {
-					paths := append([]string{primarySource}, splitSourcePaths(additionalSources)...)
-					return fmt.Sprintf(
-						"Repository: %s\nName: %s\nSources:\n  %s",
-						target.Name,
-						fallback(strings.TrimSpace(*name), "(none)"),
-						strings.Join(paths, "\n  "),
-					)
-				}, &primarySource),
+		),
+		newPromptStep("Confirm",
 			huh.NewConfirm().
 				Title("Create this archive?").
+				DescriptionFunc(func() string {
+					paths := append([]string{primarySource}, splitSourcePaths(additionalSources)...)
+					return formatSummary(
+						summaryItem("Repository", target.Name),
+						summaryItem("Name", fallback(strings.TrimSpace(*name), "—")),
+						summaryItem("Sources", strings.Join(paths, "\n")),
+					)
+				}, []any{&primarySource, &additionalSources, name}).
 				Affirmative("Create archive").
 				Negative("Cancel").
 				Value(&confirmed),
-		).Title("Confirm"),
+		),
 	)
 	if err := runHuhForm(command, ui, form); err != nil {
 		return app.ArchiveRepository{}, nil, fmt.Errorf("archive setup: %w", err)
@@ -127,7 +128,7 @@ func chooseArchive(
 	for _, archive := range archives {
 		options = append(options, huh.NewOption(archiveOptionLabel(archive), archive.ArchiveID))
 	}
-	form := huh.NewForm(huh.NewGroup(
+	form := huh.NewForm(newPromptStep(target.Name,
 		huh.NewSelect[string]().
 			Title(title).
 			Description("Type / to filter the archive list.").
@@ -135,7 +136,7 @@ func chooseArchive(
 			Filtering(true).
 			Height(12).
 			Value(&archiveID),
-	).Title(target.Name))
+	))
 	if err := runHuhForm(command, ui, form); err != nil {
 		return app.ArchiveRepository{}, "", fmt.Errorf("select archive: %w", err)
 	}
@@ -171,7 +172,7 @@ func chooseRepository(command *cobra.Command, cfg appconfig.Config, ui *uiOption
 		label := fmt.Sprintf("%s  (%s: %s)", name, configured.Backend, repositoryDestination(configured))
 		options = append(options, huh.NewOption(label, name))
 	}
-	form := huh.NewForm(huh.NewGroup(
+	form := huh.NewForm(newPromptStep("Repository",
 		huh.NewSelect[string]().
 			Title(title).
 			Options(options...).
@@ -185,12 +186,13 @@ func chooseRepository(command *cobra.Command, cfg appconfig.Config, ui *uiOption
 
 func confirmArchiveDeletion(command *cobra.Command, ui *uiOptions, repositoryName, archiveID string) error {
 	confirmed := false
-	form := huh.NewForm(huh.NewGroup(
-		huh.NewNote().
-			Title("Permanent deletion").
-			Description(fmt.Sprintf("Repository: %s\nArchive: %s\n\nThis operation cannot be undone.", repositoryName, archiveID)),
+	form := huh.NewForm(newPromptStep("Permanent deletion",
 		huh.NewConfirm().
 			Title("Delete this archive permanently?").
+			Description(formatSummary(
+				summaryItem("Repository", repositoryName),
+				summaryItem("Archive", archiveID),
+			)+"\n\nThis action cannot be undone.").
 			Affirmative("Delete archive").
 			Negative("Cancel").
 			Value(&confirmed),
@@ -213,7 +215,7 @@ func runRestoreOptionsWizard(
 ) error {
 	confirmed := true
 	form := huh.NewForm(
-		huh.NewGroup(
+		newPromptStep("Restore archive",
 			huh.NewInput().
 				Title("Restore destination").
 				Description("The directory is created when it does not exist.").
@@ -224,29 +226,34 @@ func runRestoreOptionsWizard(
 					}
 					return nil
 				}),
+		),
+		newPromptStep("Restore archive",
 			huh.NewConfirm().
 				Title("Verify the complete archive before restoring?").
 				Value(verify),
+		),
+		newPromptStep("Restore archive",
 			huh.NewConfirm().
 				Title("Overwrite existing files?").
 				Description("Disabled is the safer default.").
 				Value(overwrite),
-		).Title("Restore archive"),
-		huh.NewGroup(
-			huh.NewNote().
-				Title("Review").
-				DescriptionFunc(func() string {
-					return fmt.Sprintf(
-						"Repository: %s\nArchive: %s\nDestination: %s\nVerify first: %t\nOverwrite: %t",
-						repositoryName, archiveID, *targetDir, *verify, *overwrite,
-					)
-				}, targetDir),
+		),
+		newPromptStep("Confirm",
 			huh.NewConfirm().
 				Title("Restore this archive?").
+				DescriptionFunc(func() string {
+					return formatSummary(
+						summaryItem("Repository", repositoryName),
+						summaryItem("Archive", archiveID),
+						summaryItem("Destination", *targetDir),
+						summaryItem("Verify first", yesNo(*verify)),
+						summaryItem("Overwrite", yesNo(*overwrite)),
+					)
+				}, []any{targetDir, verify, overwrite}).
 				Affirmative("Restore archive").
 				Negative("Cancel").
 				Value(&confirmed),
-		).Title("Confirm"),
+		),
 	)
 	if err := runHuhForm(command, ui, form); err != nil {
 		return fmt.Errorf("restore setup: %w", err)

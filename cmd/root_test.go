@@ -31,19 +31,16 @@ func TestConfigCommand(t *testing.T) {
 		t.Fatalf("Execute() error = %v; stderr = %q", err, stderr.String())
 	}
 
-	for _, want := range []string{
-		"config_file: " + configFile,
-		"log_level: warn",
-		"working_dir: ./work",
-		"modernize_policy: built-in",
-		"modernize_policies: 0",
-		"modernize_profile: compatible",
-		"modernize_compression_level: 5",
-	} {
-		if !strings.Contains(stdout.String(), want) {
-			t.Errorf("output %q does not contain %q", stdout.String(), want)
-		}
+	if !strings.HasPrefix(stdout.String(), "Effective configuration\n\n") {
+		t.Fatalf("output = %q", stdout.String())
 	}
+	requireSummaryValue(t, stdout.String(), "Config file", configFile)
+	requireSummaryValue(t, stdout.String(), "Log level", "warn")
+	requireSummaryValue(t, stdout.String(), "Working directory", "./work")
+	requireSummaryValue(t, stdout.String(), "Modernize policy", "built-in")
+	requireSummaryValue(t, stdout.String(), "Named policies", "0")
+	requireSummaryValue(t, stdout.String(), "Modernize profile", "compatible")
+	requireSummaryValue(t, stdout.String(), "Compression level", "5")
 }
 
 func TestRepositoryListCommand(t *testing.T) {
@@ -106,11 +103,12 @@ func TestRepositoryInitAndCheckCommands(t *testing.T) {
 	if err := root.Execute(); err != nil {
 		t.Fatalf("repository check error = %v; stderr = %q", err, checkErr.String())
 	}
-	for _, want := range []string{"status: ok", "name: local-main", "schema_version: 1", "objects: 0"} {
-		if !strings.Contains(checkOut.String(), want) {
-			t.Errorf("check output %q does not contain %q", checkOut.String(), want)
-		}
+	if !strings.HasPrefix(checkOut.String(), "Repository check passed\n\n") {
+		t.Fatalf("check output = %q", checkOut.String())
 	}
+	requireSummaryValue(t, checkOut.String(), "Name", "local-main")
+	requireSummaryValue(t, checkOut.String(), "Schema version", "1")
+	requireSummaryValue(t, checkOut.String(), "Objects", "0")
 }
 
 func TestRepositoryConfigurationCommands(t *testing.T) {
@@ -123,11 +121,11 @@ func TestRepositoryConfigurationCommands(t *testing.T) {
 	if err := root.Execute(); err != nil {
 		t.Fatalf("repository add error = %v; stderr = %q", err, addErr.String())
 	}
-	for _, want := range []string{"Added repository local-main", "default: true", "initialized: true"} {
-		if !strings.Contains(addOut.String(), want) {
-			t.Errorf("add output %q does not contain %q", addOut.String(), want)
-		}
+	if !strings.HasPrefix(addOut.String(), "Added repository local-main\n\n") {
+		t.Fatalf("add output = %q", addOut.String())
 	}
+	requireSummaryValue(t, addOut.String(), "Default repository", "Yes")
+	requireSummaryValue(t, addOut.String(), "Initialized", "Yes")
 	configFile := filepath.Join(base, ".goarchive.yaml")
 	if _, err := os.Stat(filepath.Join(base, "repository", "repository.json")); err != nil {
 		t.Fatal(err)
@@ -144,9 +142,10 @@ func TestRepositoryConfigurationCommands(t *testing.T) {
 	if err := root.Execute(); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(defaultOut.String(), "Set default repository to secondary") {
+	if !strings.Contains(defaultOut.String(), "Default repository updated") {
 		t.Errorf("default output = %q", defaultOut.String())
 	}
+	requireSummaryValue(t, defaultOut.String(), "Repository", "secondary")
 
 	var removeOut bytes.Buffer
 	root = NewRootCmd(&removeOut, &bytes.Buffer{})
@@ -154,9 +153,10 @@ func TestRepositoryConfigurationCommands(t *testing.T) {
 	if err := root.Execute(); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(removeOut.String(), "Stored data was not deleted") {
+	if !strings.Contains(removeOut.String(), "Removed repository secondary") {
 		t.Errorf("remove output = %q", removeOut.String())
 	}
+	requireSummaryValue(t, removeOut.String(), "Stored data", "Retained")
 	loaded, err := os.ReadFile(configFile)
 	if err != nil {
 		t.Fatal(err)
@@ -220,9 +220,10 @@ func TestRepositoryDeleteRequiresConfirmation(t *testing.T) {
 	if err := root.Execute(); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(deleteOut.String(), "Configuration was retained") {
+	if !strings.Contains(deleteOut.String(), "Deleted repository data for local-main") {
 		t.Errorf("delete output = %q", deleteOut.String())
 	}
+	requireSummaryValue(t, deleteOut.String(), "Configuration", "Retained; run `goarchive repository remove local-main` to remove it")
 	if _, err := os.Stat(filepath.Join(base, "repository")); !os.IsNotExist(err) {
 		t.Errorf("repository directory still exists: %v", err)
 	}
@@ -348,14 +349,15 @@ func TestArchiveCreateAndListCommandsUseLocalService(t *testing.T) {
 	if err := root.Execute(); err != nil {
 		t.Fatalf("archive create error = %v; stderr = %q", err, createErr.String())
 	}
-	for _, want := range []string{
-		"Created archive", "files: 1", "directories: 1", "symlinks: 0", "bytes: 7 (7 B)",
-		"artifacts: 1", "artifact_bytes:", "duration:",
-	} {
-		if !strings.Contains(createOut.String(), want) {
-			t.Errorf("create output %q does not contain %q", createOut.String(), want)
-		}
+	if !strings.HasPrefix(createOut.String(), "Created archive ") {
+		t.Fatalf("create output = %q", createOut.String())
 	}
+	requireSummaryValue(t, createOut.String(), "Repository", "local-main")
+	requireSummaryValue(t, createOut.String(), "Files", "1")
+	requireSummaryValue(t, createOut.String(), "Directories", "1")
+	requireSummaryValue(t, createOut.String(), "Symlinks", "0")
+	requireSummaryValue(t, createOut.String(), "Source data", "7 (7 B)")
+	requireSummaryValue(t, createOut.String(), "Artifacts", "1")
 
 	var listOut, listErr bytes.Buffer
 	root = NewRootCmd(&listOut, &listErr)
@@ -376,11 +378,12 @@ func TestArchiveCreateAndListCommandsUseLocalService(t *testing.T) {
 	if err := root.Execute(); err != nil {
 		t.Fatalf("archive verify error = %v; stderr = %q", err, verifyErr.String())
 	}
-	for _, want := range []string{"is valid", "artifacts: 1", "files: 1", "file_bytes: 7"} {
-		if !strings.Contains(verifyOut.String(), want) {
-			t.Errorf("verify output %q does not contain %q", verifyOut.String(), want)
-		}
+	if !strings.Contains(verifyOut.String(), "is valid\n\n") {
+		t.Fatalf("verify output = %q", verifyOut.String())
 	}
+	requireSummaryValue(t, verifyOut.String(), "Artifacts", "1")
+	requireSummaryValue(t, verifyOut.String(), "Files", "1")
+	requireSummaryValue(t, verifyOut.String(), "File data", "7 (7 B)")
 
 	restoreTarget := filepath.Join(base, "restored")
 	var restoreOut, restoreErr bytes.Buffer
@@ -426,16 +429,12 @@ func TestInspectStatsCommandUsesLocalService(t *testing.T) {
 	if err := root.Execute(); err != nil {
 		t.Fatalf("Execute() error = %v; stderr = %q", err, stderr.String())
 	}
-	for _, want := range []string{
-		"files: 2",
-		"directories: 1",
-		"duplicate_files: 1",
-		"duplicate_bytes: 4",
-		".txt",
-	} {
-		if !strings.Contains(stdout.String(), want) {
-			t.Errorf("output %q does not contain %q", stdout.String(), want)
-		}
+	requireSummaryValue(t, stdout.String(), "Files", "2")
+	requireSummaryValue(t, stdout.String(), "Directories", "1")
+	requireSummaryValue(t, stdout.String(), "Duplicate files", "1")
+	requireSummaryValue(t, stdout.String(), "Duplicate data", "4 (4 B)")
+	if !strings.Contains(stdout.String(), "\n\nExtensions\n\n") || !strings.Contains(stdout.String(), ".txt") {
+		t.Errorf("output = %q", stdout.String())
 	}
 }
 
@@ -470,18 +469,11 @@ func TestModernizePlanCommandUsesPolicyService(t *testing.T) {
 	if err := root.Execute(); err != nil {
 		t.Fatalf("modernize scan error = %v; stderr = %q", err, stderr.String())
 	}
-	for _, want := range []string{
-		"candidates: 2",
-		"current: 1",
-		"ready: 1",
-		"unavailable: 1",
-		"bmp",
-		"png",
-		"lossless",
-		"wav",
-		"m4a",
-		"Not executable: ffmpeg, ffprobe.",
-	} {
+	requireSummaryValue(t, stdout.String(), "Candidates", "2 files, 77 B")
+	requireSummaryValue(t, stdout.String(), "Current", "1")
+	requireSummaryValue(t, stdout.String(), "Ready", "1")
+	requireSummaryValue(t, stdout.String(), "Unavailable", "1")
+	for _, want := range []string{"Recommendations\n\n", "bmp", "png", "lossless", "wav", "m4a", "Not executable: ffmpeg, ffprobe."} {
 		if !strings.Contains(stdout.String(), want) {
 			t.Errorf("plan output %q does not contain %q", stdout.String(), want)
 		}
@@ -612,7 +604,7 @@ modernize:
 			break
 		}
 	}
-	if fields := strings.Fields(macLine); len(fields) != 8 || fields[1] != "*" || fields[2] != "compact" || fields[3] != "7" || fields[4] != "hevc/mp4" || fields[5] != "2" || fields[6] != "1" || fields[7] != "true" {
+	if fields := strings.Fields(macLine); len(fields) != 8 || fields[1] != "*" || fields[2] != "compact" || fields[3] != "7" || fields[4] != "hevc/mp4" || fields[5] != "2" || fields[6] != "1" || fields[7] != "yes" {
 		t.Errorf("mac-compact row = %q", macLine)
 	}
 
@@ -623,27 +615,23 @@ modernize:
 		t.Fatalf("modernize policy show error = %v; stderr = %q", err, showErr.String())
 	}
 	output = showOut.String()
-	for _, want := range []string{
-		"name: mac-compact",
-		"source: " + configFile,
-		"default: true",
-		"extends: compact",
-		"compression_level: 7",
-		"video_codec: hevc",
-		"video_container: mp4",
-		"strict_pdfa: true",
-		"pdfa_icc_profile: automatic",
-		"rules: 2",
-		"rule.avi: mp4-hevc",
-		"rule.wav: flac",
-		"exclude_formats: 1",
-		"exclude_format: pdf",
-	} {
+	if !strings.HasPrefix(output, "Modernization policy mac-compact\n\n") {
+		t.Fatalf("show output = %q", output)
+	}
+	requireSummaryValue(t, output, "Source", configFile)
+	requireSummaryValue(t, output, "Default policy", "Yes")
+	requireSummaryValue(t, output, "Extends", "compact")
+	requireSummaryValue(t, output, "Compression level", "7")
+	requireSummaryValue(t, output, "Video codec", "hevc")
+	requireSummaryValue(t, output, "Video container", "mp4")
+	requireSummaryValue(t, output, "Strict PDF/A", "Yes")
+	requireSummaryValue(t, output, "PDF/A ICC profile", "automatic")
+	for _, want := range []string{"Rules (2):", "avi → mp4-hevc", "wav → flac", "Excluded formats (1):", "pdf"} {
 		if !strings.Contains(output, want) {
 			t.Errorf("show output %q does not contain %q", output, want)
 		}
 	}
-	if strings.Index(output, "rule.avi") > strings.Index(output, "rule.wav") {
+	if strings.Index(output, "avi →") > strings.Index(output, "wav →") {
 		t.Errorf("policy rules are not sorted: %q", output)
 	}
 }
@@ -666,11 +654,9 @@ func TestModernizePolicyShowUsesStandaloneCatalog(t *testing.T) {
 		t.Fatalf("modernize policy show error = %v; stderr = %q", err, stderr.String())
 	}
 	output := stdout.String()
-	for _, want := range []string{"source: " + policyFile, "video_codec: av1", "video_container: mp4"} {
-		if !strings.Contains(output, want) {
-			t.Errorf("show output %q does not contain %q", output, want)
-		}
-	}
+	requireSummaryValue(t, output, "Source", policyFile)
+	requireSummaryValue(t, output, "Video codec", "av1")
+	requireSummaryValue(t, output, "Video container", "mp4")
 	if strings.Contains(output, "from-config") {
 		t.Errorf("show output unexpectedly contains config catalog: %q", output)
 	}
@@ -693,17 +679,13 @@ func TestModernizePolicyValidateIsStrictAndSkipsApplicationConfig(t *testing.T) 
 	if err := root.Execute(); err != nil {
 		t.Fatalf("modernize policy validate error = %v; stderr = %q", err, stderr.String())
 	}
-	for _, want := range []string{
-		"Policy catalog is valid.",
-		"file: " + policyFile,
-		"schema_version: 1",
-		"default_policy: mac-compact",
-		"policies: 1",
-	} {
-		if !strings.Contains(stdout.String(), want) {
-			t.Errorf("validate output %q does not contain %q", stdout.String(), want)
-		}
+	if !strings.HasPrefix(stdout.String(), "Policy catalog is valid\n\n") {
+		t.Fatalf("validate output = %q", stdout.String())
 	}
+	requireSummaryValue(t, stdout.String(), "File", policyFile)
+	requireSummaryValue(t, stdout.String(), "Schema version", "1")
+	requireSummaryValue(t, stdout.String(), "Default policy", "mac-compact")
+	requireSummaryValue(t, stdout.String(), "Policies", "1")
 
 	invalidFile := filepath.Join(directory, "invalid.yaml")
 	if err := os.WriteFile(invalidFile, []byte("schema_version: 1\npolicies:\n  custom:\n    extends: compact\n    video_codecc: av1\n"), 0o600); err != nil {
@@ -888,10 +870,13 @@ func TestModernizeRunCommandConvertsBMP(t *testing.T) {
 	if err := root.Execute(); err != nil {
 		t.Fatalf("modernize run error = %v; stderr = %q", err, stderr.String())
 	}
-	for _, want := range []string{"1 converted", "0 skipped", "Provenance:"} {
-		if !strings.Contains(stdout.String(), want) {
-			t.Errorf("run output %q does not contain %q", stdout.String(), want)
-		}
+	if !strings.HasPrefix(stdout.String(), "Modernization completed\n\n") {
+		t.Fatalf("run output = %q", stdout.String())
+	}
+	requireSummaryValue(t, stdout.String(), "Converted", "1")
+	requireSummaryValue(t, stdout.String(), "Skipped", "0")
+	if !strings.Contains(stdout.String(), "Provenance:") {
+		t.Errorf("run output lacks provenance: %q", stdout.String())
 	}
 	for _, expected := range []string{
 		filepath.Join(target, "legacy.png"),

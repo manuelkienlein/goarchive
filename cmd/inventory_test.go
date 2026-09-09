@@ -43,9 +43,8 @@ func TestInventoryCommandWritesFilteredCSV(t *testing.T) {
 	if err := command.Execute(); err != nil {
 		t.Fatalf("Execute() error = %v; stderr = %q", err, stderr.String())
 	}
-	if !strings.Contains(stdout.String(), "Exported 2 of 3 files") {
-		t.Errorf("stdout = %q", stdout.String())
-	}
+	requireSummaryValue(t, stdout.String(), "Files", "2 of 3")
+	requireSummaryValue(t, stdout.String(), "Destination", output)
 
 	file, err := os.Open(output)
 	if err != nil {
@@ -170,9 +169,8 @@ func TestInventoryCommandCanWriteCSVToStdout(t *testing.T) {
 	if len(records) != 2 || records[1][csvColumns(records[0])["name"]] != "source.txt" {
 		t.Errorf("stdout records = %#v", records)
 	}
-	if !strings.Contains(stderr.String(), "Exported 1 of 1 files") {
-		t.Errorf("stderr = %q", stderr.String())
-	}
+	requireSummaryValue(t, stderr.String(), "Files", "1 of 1")
+	requireSummaryValue(t, stderr.String(), "Destination", "stdout")
 }
 
 func TestInventoryCommandCanIgnoreHiddenEntries(t *testing.T) {
@@ -324,9 +322,8 @@ func TestInventoryCommandCanSkipErrorsAndWriteErrorCSV(t *testing.T) {
 	if err := command.Execute(); err != nil {
 		t.Fatalf("Execute() error = %v; stderr = %q", err, stderr.String())
 	}
-	if !strings.Contains(stderr.String(), "skipped 1 path errors") || !strings.Contains(stderr.String(), errorOutput) {
-		t.Errorf("stderr = %q", stderr.String())
-	}
+	requireSummaryValue(t, stderr.String(), "Skipped path errors", "1")
+	requireSummaryValue(t, stderr.String(), "Error report", errorOutput)
 
 	mainRecords, err := csv.NewReader(strings.NewReader(stdout.String())).ReadAll()
 	if err != nil {
@@ -464,7 +461,7 @@ func TestInventoryTraversalSelectionsRoundTrip(t *testing.T) {
 	if options.followSymlinks || !options.ignoreHidden {
 		t.Errorf("applied traversal options = follow:%t hidden:%t", options.followSymlinks, options.ignoreHidden)
 	}
-	if summary := inventoryTraversalSummary(nil); summary != "default" {
+	if summary := inventoryTraversalSummary(nil); summary != "Default" {
 		t.Errorf("empty traversal summary = %q", summary)
 	}
 }

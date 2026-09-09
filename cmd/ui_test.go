@@ -13,7 +13,61 @@ import (
 	internalprogress "github.com/manuelkienlein/goarchive/internal/progress"
 
 	tea "charm.land/bubbletea/v2"
+	"charm.land/huh/v2"
 )
+
+func requireSummaryValue(t *testing.T, output, label, want string) {
+	t.Helper()
+	prefix := label + ":"
+	for _, line := range strings.Split(output, "\n") {
+		line = strings.TrimSpace(line)
+		if strings.HasPrefix(line, prefix) {
+			if got := strings.TrimSpace(strings.TrimPrefix(line, prefix)); got != want {
+				t.Fatalf("summary value %q = %q, want %q; output = %q", label, got, want, output)
+			}
+			return
+		}
+	}
+	t.Fatalf("summary lacks %q; output = %q", label, output)
+}
+
+func TestPromptStepsRenderOneControlAtATime(t *testing.T) {
+	firstValue := ""
+	secondValue := ""
+	form := huh.NewForm(
+		newPromptStep("Wizard", huh.NewInput().Title("First prompt").Value(&firstValue)),
+		newPromptStep("Wizard", huh.NewInput().Title("Second prompt").Value(&secondValue)),
+	).WithTheme(spacedPromptTheme(huh.ThemeFunc(huh.ThemeBase)))
+	form.Init()
+
+	if view := form.View(); !strings.Contains(view, "First prompt") || strings.Contains(view, "Second prompt") {
+		t.Fatalf("first step view = %q", view)
+	} else if lines := strings.Split(view, "\n"); len(lines) < 2 || strings.TrimSpace(lines[0]) != "Wizard" || strings.TrimSpace(lines[1]) != "" {
+		t.Fatalf("first step lacks spacing after its title: %q", view)
+	}
+	form.NextGroup()
+	if view := form.View(); strings.Contains(view, "First prompt") || !strings.Contains(view, "Second prompt") {
+		t.Fatalf("second step view = %q", view)
+	}
+}
+
+func TestSummaryLayoutAlignsLabelsAndIndentsContinuationLines(t *testing.T) {
+	body := formatSummary(
+		summaryItem("Name", "archive"),
+		summaryItem("Sources", "/one\n/two"),
+	)
+	if want := "Name:     archive\nSources:  /one\n          /two"; body != want {
+		t.Fatalf("summary = %q, want %q", body, want)
+	}
+
+	var output bytes.Buffer
+	if err := writeSummary(&output, "Archive created", summaryItem("Name", "archive")); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := output.String(), "Archive created\n\nName:  archive\n"; got != want {
+		t.Fatalf("written summary = %q, want %q", got, want)
+	}
+}
 
 func TestProgressModelRendersKnownAndUnknownWork(t *testing.T) {
 	model := newProgressModel(func() {}, false)

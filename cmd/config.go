@@ -1,8 +1,6 @@
 package cmd
 
 import (
-	"fmt"
-
 	appconfig "github.com/manuelkienlein/goarchive/internal/config"
 
 	"github.com/spf13/cobra"
@@ -32,22 +30,21 @@ func newConfigCmd(current func() appconfig.Config) *cobra.Command {
 				compressionLevel = *policy.CompressionLevel
 			}
 
-			_, err := fmt.Fprintf(
+			return writeSummary(
 				cmd.OutOrStdout(),
-				"config_file: %s\nlog_level: %s\nworking_dir: %s\ndefault_repository: %s\nrepositories: %d\nmodernize_policy: %s\nmodernize_policies: %d\nmodernize_profile: %s\nmodernize_compression_level: %d\nmodernize_rules: %d\nmodernize_exclusions: %d\n",
-				source,
-				cfg.LogLevel,
-				cfg.WorkingDir,
-				cfg.DefaultRepository,
-				len(cfg.Repositories),
-				displayModernizePolicyName(policyName),
-				len(catalog.Policies),
-				profile,
-				compressionLevel,
-				len(policy.Rules),
-				len(policy.ExcludeFormats),
+				"Effective configuration",
+				summaryItem("Config file", source),
+				summaryItem("Log level", cfg.LogLevel),
+				summaryItem("Working directory", cfg.WorkingDir),
+				summaryItem("Default repository", fallback(cfg.DefaultRepository, "—")),
+				summaryItem("Repositories", len(cfg.Repositories)),
+				summaryItem("Modernize policy", displayModernizePolicyName(policyName)),
+				summaryItem("Named policies", len(catalog.Policies)),
+				summaryItem("Modernize profile", profile),
+				summaryItem("Compression level", compressionLevel),
+				summaryItem("Rules", len(policy.Rules)),
+				summaryItem("Exclusions", len(policy.ExcludeFormats)),
 			)
-			return err
 		},
 	}
 }
