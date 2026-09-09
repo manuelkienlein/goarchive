@@ -20,7 +20,7 @@
   <a href="docs/01.getting-started/01.introduction.md">Documentation</a> ·
   <a href="docs/07.reference/01.cli-reference.md">CLI Reference</a> ·
   <a href="docs/02.archiving/03.concepts-and-safety.md">Security Model</a> ·
-  <a href="https://goarchive-cli.com">goarchive-cli.com</a>
+  <a href="https://goarchive-cli.org">goarchive-cli.org</a>
 </p>
 
 ---

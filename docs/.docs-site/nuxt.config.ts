@@ -1,5 +1,5 @@
 const siteUrl = process.env.NUXT_PUBLIC_SITE_URL
-  || (process.env.NODE_ENV === 'production' ? 'https://www.goarchive-cli.com' : 'http://localhost:3000')
+  || (process.env.NODE_ENV === 'production' ? 'https://www.goarchive-cli.org' : 'http://localhost:3000')
 
 export default defineNuxtConfig({
   extends: ['docus'],

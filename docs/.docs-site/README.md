@@ -62,7 +62,7 @@ Vor einem Release zuerst prüfen und anschließend statisch generieren:
 
 ```bash
 npm run docs:check
-NUXT_PUBLIC_SITE_URL=https://www.goarchive-cli.com npm run generate
+NUXT_PUBLIC_SITE_URL=https://www.goarchive-cli.org npm run generate
 ```
 
 Das auslieferbare Ergebnis liegt in `.output/public`. Die produktive Domain
