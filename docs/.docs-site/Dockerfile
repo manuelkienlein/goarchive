@@ -20,7 +20,7 @@ COPY docs ./docs
 WORKDIR /workspace/docs/.docs-site
 RUN npm run generate
 
-FROM nginxinc/nginx-unprivileged:1.29-alpine AS runtime
+FROM nginxinc/nginx-unprivileged:1.31-alpine AS runtime
 
 COPY --chown=101:101 docs/.docs-site/nginx.conf /etc/nginx/conf.d/default.conf
 COPY --from=build --chown=101:101 /workspace/docs/.docs-site/.output/public /usr/share/nginx/html
