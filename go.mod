@@ -16,7 +16,7 @@ require (
 	github.com/gabriel-vasile/mimetype v1.4.15
 	github.com/gen2brain/webp v0.6.4
 	github.com/go-odf/odf v0.2.0
-	github.com/go-richdoc/richdoc v0.2.0
+	github.com/go-richdoc/richdoc v0.3.0
 	github.com/go-rtf/rtf v0.2.0
 	github.com/spf13/cobra v1.10.2
 	github.com/spf13/pflag v1.0.10
