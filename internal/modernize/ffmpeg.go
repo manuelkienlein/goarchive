@@ -327,10 +327,11 @@ func (value ffmpegConverter) ValidateWithProgress(ctx context.Context, source, d
 			return fmt.Errorf("validate media sizes: source=%v, destination=%v", sourceErr, destinationErr)
 		}
 		if destinationInfo.Size() >= sourceInfo.Size() {
-			return fmt.Errorf(
-				"converted %s is not smaller than its source (%d >= %d bytes); no output was published",
-				value.TargetFormat(), destinationInfo.Size(), sourceInfo.Size(),
-			)
+			return &outputNotSmallerError{
+				targetFormat: value.TargetFormat(),
+				outputSize:   destinationInfo.Size(),
+				sourceSize:   sourceInfo.Size(),
+			}
 		}
 	}
 	if report != nil {

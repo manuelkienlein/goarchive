@@ -20,6 +20,25 @@ type converterAvailability struct {
 	Missing   []string
 }
 
+// outputNotSmallerError is a non-fatal conversion outcome: the converter
+// produced a valid output, but publishing it would make the collection no
+// smaller. The run layer can therefore keep or skip the source while treating
+// all other validation failures as fatal.
+type outputNotSmallerError struct {
+	targetFormat string
+	outputSize   int64
+	sourceSize   int64
+}
+
+func (value *outputNotSmallerError) Error() string {
+	return fmt.Sprintf(
+		"converted %s is not smaller than its source (%d >= %d bytes); no output was published",
+		value.targetFormat,
+		value.outputSize,
+		value.sourceSize,
+	)
+}
+
 type converter interface {
 	Name() string
 	Version() string

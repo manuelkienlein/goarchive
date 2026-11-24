@@ -115,10 +115,11 @@ func (value webpConverter) Validate(ctx context.Context, source, destination str
 		return fmt.Errorf("validate WebP sizes: source=%v, destination=%v", sourceErr, destinationErr)
 	}
 	if destinationInfo.Size() >= sourceInfo.Size() {
-		return fmt.Errorf(
-			"converted WebP is not smaller than its source (%d >= %d bytes); no output was published",
-			destinationInfo.Size(), sourceInfo.Size(),
-		)
+		return &outputNotSmallerError{
+			targetFormat: "WebP",
+			outputSize:   destinationInfo.Size(),
+			sourceSize:   sourceInfo.Size(),
+		}
 	}
 	return nil
 }

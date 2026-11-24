@@ -28,18 +28,21 @@ type runSource struct {
 }
 
 type modernizationOperation struct {
-	operation    string
-	targetRoot   string
-	sourcePath   string
-	targetPath   string
-	info         os.FileInfo
-	sourceFormat string
-	targetFormat string
-	converter    converter
-	stagePath    string
-	stageTarget  string
-	stageRoot    string
-	entry        provenanceEntry
+	operation           string
+	targetRoot          string
+	sourcePath          string
+	targetPath          string
+	fallbackTargetPath  string
+	info                os.FileInfo
+	sourceFormat        string
+	targetFormat        string
+	converter           converter
+	stagePath           string
+	stageTarget         string
+	fallbackStageTarget string
+	stageRoot           string
+	entry               provenanceEntry
+	skipped             bool
 }
 
 type directoryTransaction struct {
@@ -199,6 +202,7 @@ func (service *Service) Execute(ctx context.Context, request app.ModernizeReques
 	if err := stageOperations(ctx, operations, jobs, convertProgress, validateProgress, request.Progress); err != nil {
 		return app.ModernizeResult{}, err
 	}
+	operations = publishedOperations(operations)
 	convertProgress.Done()
 	validateProgress.Done()
 	if stagingProgress != nil {
@@ -343,12 +347,14 @@ func (service *Service) buildOperations(
 		}
 
 		var targetPath string
+		var fallbackTargetPath string
 		switch mode {
 		case ModeDirectory:
 			logical, err := logicalSourcePath(file.path, sources)
 			if err != nil {
 				return nil, "", err
 			}
+			fallbackTargetPath = filepath.Join(targetRoot, filepath.FromSlash(logical))
 			if converts {
 				logical = replaceExtension(logical, targetFormat)
 			}
@@ -364,14 +370,27 @@ func (service *Service) buildOperations(
 			return nil, "", fmt.Errorf("sources %q and %q both map to target %q", previous, file.path, targetPath)
 		}
 		destinations[collisionKey] = file.path
+		if !converts {
+			fallbackTargetPath = ""
+		} else if fallbackTargetPath != "" {
+			fallbackTargetPath = filepath.Clean(fallbackTargetPath)
+			fallbackKey := filepath.Clean(fallbackTargetPath)
+			if fallbackKey != collisionKey {
+				if previous, exists := destinations[fallbackKey]; exists {
+					return nil, "", fmt.Errorf("sources %q and %q may both map to target %q", previous, file.path, fallbackTargetPath)
+				}
+				destinations[fallbackKey] = file.path
+			}
+		}
 		operation := modernizationOperation{
-			operation:    "copy",
-			targetRoot:   targetRoot,
-			sourcePath:   file.path,
-			targetPath:   targetPath,
-			info:         file.info,
-			sourceFormat: sourceFormat,
-			targetFormat: targetFormat,
+			operation:          "copy",
+			targetRoot:         targetRoot,
+			sourcePath:         file.path,
+			targetPath:         targetPath,
+			fallbackTargetPath: fallbackTargetPath,
+			info:               file.info,
+			sourceFormat:       sourceFormat,
+			targetFormat:       targetFormat,
 		}
 		if converts {
 			operation.operation = "convert"
@@ -416,6 +435,9 @@ func preflightOutputs(mode, targetRoot, reportPath string, operations []moderniz
 	paths := make(map[string]string, len(operations))
 	for _, operation := range operations {
 		paths[operation.targetPath] = operation.sourcePath
+		if operation.fallbackTargetPath != "" {
+			paths[operation.fallbackTargetPath] = operation.sourcePath
+		}
 		if mode == ModeReplace {
 			info, err := os.Lstat(operation.sourcePath)
 			if err != nil || info.Mode()&os.ModeSymlink != 0 || !info.Mode().IsRegular() {
@@ -515,6 +537,16 @@ func prepareDirectoryTransaction(targetRoot string, operations []modernizationOp
 		}
 		operation.stageRoot = stageRoot
 		operation.stageTarget = filepath.Join(stageRoot, relative)
+		if operation.fallbackTargetPath != "" {
+			fallbackRelative, fallbackErr := filepath.Rel(targetRoot, operation.fallbackTargetPath)
+			if fallbackErr != nil || fallbackRelative == ".." || strings.HasPrefix(fallbackRelative, ".."+string(filepath.Separator)) || filepath.IsAbs(fallbackRelative) {
+				return nil, errors.Join(
+					fmt.Errorf("modernization fallback target %q escapes root %q", operation.fallbackTargetPath, targetRoot),
+					transaction.cleanup(),
+				)
+			}
+			operation.fallbackStageTarget = filepath.Join(stageRoot, fallbackRelative)
+		}
 	}
 	return transaction, nil
 }
@@ -732,6 +764,16 @@ sendLoop:
 	return ctx.Err()
 }
 
+func publishedOperations(operations []modernizationOperation) []modernizationOperation {
+	published := operations[:0]
+	for _, operation := range operations {
+		if !operation.skipped {
+			published = append(published, operation)
+		}
+	}
+	return published
+}
+
 func stageOperation(
 	ctx context.Context,
 	operation *modernizationOperation,
@@ -820,14 +862,51 @@ func stageOperation(
 			err = operation.converter.Validate(ctx, operation.sourcePath, operation.stagePath)
 		}
 		if err != nil {
-			return provenanceEntry{}, err
+			var noSavings *outputNotSmallerError
+			if !errors.As(err, &noSavings) {
+				return provenanceEntry{}, err
+			}
+			if operation.fallbackTargetPath == "" {
+				if removeErr := os.Remove(operation.stagePath); removeErr != nil && !errors.Is(removeErr, os.ErrNotExist) {
+					return provenanceEntry{}, fmt.Errorf("discard output without size savings: %w", removeErr)
+				}
+				operation.stagePath = ""
+				operation.skipped = true
+				validateProgress.Complete(index)
+				fileProgress.SetStage(operation, "Skipped (no size reduction)")
+				return provenanceEntry{}, nil
+			}
+
+			fileProgress.SetFraction(operation, "Keeping original (no size reduction)", 0)
+			if copyErr := copyFileWithProgress(ctx, operation.sourcePath, operation.stagePath, operation.info.Size(), func(fraction float64) {
+				fileProgress.SetFraction(operation, "Keeping original (no size reduction)", fraction)
+			}); copyErr != nil {
+				return provenanceEntry{}, fmt.Errorf("keep original after conversion had no size savings: %w", copyErr)
+			}
+			operation.operation = "copy"
+			operation.targetPath = operation.fallbackTargetPath
+			operation.targetFormat = operation.sourceFormat
+			operation.stageTarget = operation.fallbackStageTarget
+			selectedConverter = provenanceConverter{
+				Name:    "identity-copy",
+				Version: "1",
+				Parameters: map[string]string{
+					"lossy":                   "false",
+					"reason":                  "converted-output-not-smaller",
+					"attempted_converter":     operation.converter.Name(),
+					"attempted_target_format": noSavings.targetFormat,
+					"attempted_output_size":   fmt.Sprint(noSavings.outputSize),
+				},
+			}
+			validation = []string{"converted-output-not-smaller", "sha256-source-output"}
+		} else {
+			selectedConverter = provenanceConverter{
+				Name:       operation.converter.Name(),
+				Version:    operation.converter.Version(),
+				Parameters: operation.converter.Parameters(),
+			}
+			validation = operation.converter.ValidationSteps()
 		}
-		selectedConverter = provenanceConverter{
-			Name:       operation.converter.Name(),
-			Version:    operation.converter.Version(),
-			Parameters: operation.converter.Parameters(),
-		}
-		validation = operation.converter.ValidationSteps()
 	}
 	convertProgress.Complete(index)
 
@@ -896,7 +975,11 @@ func (value *fileProgress) SetFraction(operation *modernizationOperation, stage 
 
 func (value *fileProgress) Done(operation *modernizationOperation) {
 	total := operation.info.Size()
-	value.report(operation, "Completed", total, total, true, true)
+	stage := "Completed"
+	if operation.skipped {
+		stage = "Skipped (no size reduction)"
+	}
+	value.report(operation, stage, total, total, true, true)
 }
 
 func (value *fileProgress) report(

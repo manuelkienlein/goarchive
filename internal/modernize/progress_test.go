@@ -10,6 +10,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/manuelkienlein/goarchive/internal/app"
+	"github.com/manuelkienlein/goarchive/internal/inspection"
 	"github.com/manuelkienlein/goarchive/internal/progress"
 )
 
@@ -145,6 +147,138 @@ func TestStageOperationsHonorsJobs(t *testing.T) {
 	}
 }
 
+func TestStageOperationsContinuesAfterOutputWithoutSizeSavings(t *testing.T) {
+	workspace := t.TempDir()
+	var converted atomic.Int32
+	operations := make([]modernizationOperation, 0, 2)
+	for index, name := range []string{"no-savings", "successful"} {
+		source := filepath.Join(workspace, name+".mp4")
+		if err := os.WriteFile(source, []byte(name), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		info, err := os.Stat(source)
+		if err != nil {
+			t.Fatal(err)
+		}
+		operations = append(operations, modernizationOperation{
+			operation:    "convert",
+			targetRoot:   workspace,
+			sourcePath:   source,
+			targetPath:   filepath.Join(workspace, "outputs", name+".mp4"),
+			info:         info,
+			sourceFormat: "mp4",
+			targetFormat: "mp4",
+			converter: sizeOutcomeConverter{
+				noSavings: index == 0,
+				converted: &converted,
+			},
+		})
+	}
+
+	err := stageOperations(
+		context.Background(),
+		operations,
+		1,
+		newWeightedProgress(nil, progress.PhaseConvert, "convert", operations),
+		newWeightedProgress(nil, progress.PhaseValidate, "validate", operations),
+		nil,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		for _, operation := range operations {
+			if operation.stagePath != "" {
+				_ = os.Remove(operation.stagePath)
+			}
+		}
+	}()
+	if converted.Load() != 2 {
+		t.Fatalf("conversions run = %d, want 2", converted.Load())
+	}
+	if !operations[0].skipped || operations[0].stagePath != "" {
+		t.Fatalf("no-savings operation = %#v", operations[0])
+	}
+	if operations[1].skipped || operations[1].entry.Operation != "convert" {
+		t.Fatalf("successful operation = %#v", operations[1])
+	}
+	if published := publishedOperations(operations); len(published) != 1 || published[0].sourcePath != operations[1].sourcePath {
+		t.Fatalf("published operations = %#v", published)
+	}
+}
+
+func TestStageOperationKeepsOriginalInDirectoryWhenConversionHasNoSizeSavings(t *testing.T) {
+	workspace := t.TempDir()
+	sourceRoot := filepath.Join(workspace, "source")
+	source := filepath.Join(sourceRoot, "video.mov")
+	if err := os.MkdirAll(filepath.Dir(source), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	original := []byte("original video bytes")
+	if err := os.WriteFile(source, original, 0o640); err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Stat(source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var converted atomic.Int32
+	selected := sizeOutcomeConverter{noSavings: true, converted: &converted}
+	detected := inspection.FileFormat{Format: "mov", MediaType: "video/quicktime"}
+	analysis := scanResult{
+		allFiles: []scannedFile{{path: source, info: info, detected: detected}},
+		files: []analyzedFile{{
+			path:         source,
+			info:         info,
+			detected:     detected,
+			converter:    selected,
+			availability: converterAvailability{Available: true},
+		}},
+	}
+	sources, err := normalizeRunSources([]string{sourceRoot}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	operations, _, err := (&Service{}).buildOperations(app.ModernizeRequest{
+		Mode: ModeDirectory, TargetDir: filepath.Join(workspace, "target"),
+	}, ModeDirectory, sources, analysis)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(operations) != 1 {
+		t.Fatalf("operations = %#v", operations)
+	}
+	operation := operations[0]
+	entry, err := stageOperation(
+		context.Background(),
+		&operation,
+		0,
+		newWeightedProgress(nil, progress.PhaseConvert, "convert", operations),
+		newWeightedProgress(nil, progress.PhaseValidate, "validate", operations),
+		&fileProgress{},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.Remove(operation.stagePath)
+	if operation.skipped || operation.operation != "copy" || operation.targetPath != operation.fallbackTargetPath {
+		t.Fatalf("fallback operation = %#v", operation)
+	}
+	if entry.Operation != "copy" || entry.TargetFormat != "mov" || entry.Converter.Name != "identity-copy" {
+		t.Fatalf("fallback provenance = %#v", entry)
+	}
+	if entry.Converter.Parameters["reason"] != "converted-output-not-smaller" {
+		t.Fatalf("fallback parameters = %#v", entry.Converter.Parameters)
+	}
+	output, err := os.ReadFile(operation.stagePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(output) != string(original) || entry.Input.Checksums["sha256"] != entry.Output.Checksums["sha256"] {
+		t.Fatalf("fallback output = %q; entry = %#v", output, entry)
+	}
+}
+
 func TestNormalizeModernizeJobsRejectsUnsafeValues(t *testing.T) {
 	if jobs, err := normalizeModernizeJobs(0); err != nil || jobs != 1 {
 		t.Fatalf("default jobs = %d, %v", jobs, err)
@@ -238,3 +372,38 @@ func (value *concurrencyProbeConverter) Convert(ctx context.Context, source, des
 }
 
 func (*concurrencyProbeConverter) Validate(context.Context, string, string) error { return nil }
+
+type sizeOutcomeConverter struct {
+	noSavings bool
+	converted *atomic.Int32
+}
+
+func (value sizeOutcomeConverter) Name() string            { return "size-outcome" }
+func (sizeOutcomeConverter) Version() string               { return "1" }
+func (sizeOutcomeConverter) TargetFormat() string          { return "mp4" }
+func (sizeOutcomeConverter) Parameters() map[string]string { return nil }
+func (sizeOutcomeConverter) ValidationSteps() []string     { return []string{"test"} }
+func (sizeOutcomeConverter) Availability(context.Context) converterAvailability {
+	return converterAvailability{Available: true}
+}
+
+func (value sizeOutcomeConverter) Convert(ctx context.Context, source, destination string) error {
+	value.converted.Add(1)
+	return copyFile(ctx, source, destination)
+}
+
+func (value sizeOutcomeConverter) Validate(_ context.Context, source, destination string) error {
+	if !value.noSavings {
+		return nil
+	}
+	sourceInfo, sourceErr := os.Stat(source)
+	destinationInfo, destinationErr := os.Stat(destination)
+	if sourceErr != nil || destinationErr != nil {
+		return errors.New("stat test conversion")
+	}
+	return &outputNotSmallerError{
+		targetFormat: "mp4",
+		outputSize:   destinationInfo.Size(),
+		sourceSize:   sourceInfo.Size(),
+	}
+}
